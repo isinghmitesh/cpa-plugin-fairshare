@@ -59,7 +59,7 @@ Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for 
 
 Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key.
 
-The charts show spend and completed requests per 10 minutes for the last 4 hours. Choose "5h" to see the entire rolling 5-hour limit window. Hover, tap or use the arrow keys on the chart to inspect an interval. Admins can switch "Whole team" to a name to see that person's totals and charts.
+The charts show spend and completed requests per 10 minutes for the last 4 hours, in intervals that start on the clock. The newest interval is still filling. Choose "5h" to see the entire rolling 5-hour limit window. Hover, tap or use the arrow keys on the chart to inspect an interval. Admins can switch "Whole team" to a name to see that person's totals and charts.
 
 Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input.
 
@@ -147,7 +147,7 @@ Keys must be at least 20 characters and unique. `data_file` takes an absolute pa
 | `/v0/resource/plugins/fairshare/setup.ps1` | none, it holds no secrets | The same installer for Windows PowerShell |
 | `/v0/management/fairshare/usage` | management key | Everyone's usage as JSON |
 
-Both usage endpoints include a `series` array in each person's report. It has 30 buckets, oldest first. Each bucket contains `cost` in US dollars before rounding to cents and `requests` as a count. The last bucket ends at `series_end_ms` in Unix milliseconds. Each bucket spans `bucket_seconds` (600 seconds), excludes its start and includes its end. Reports in one admin response share the same end time.
+Both usage endpoints include a `series` array in each person's report. It has 31 buckets, oldest first. Each bucket contains `cost` in US dollars before rounding to cents and `requests` as a count. Each bucket spans `bucket_seconds` (600 seconds), excludes its start and includes its end. Buckets sit on 10-minute boundaries of Unix time. The last one ends at `series_end_ms` in Unix milliseconds, the next boundary after the moment of the request, so it is still filling. The series counts the same requests as `spend_5h`. That 5-hour window needs 31 buckets, so the oldest one is partial. Reports in one admin response share the same end time.
 
 ## How it works
 

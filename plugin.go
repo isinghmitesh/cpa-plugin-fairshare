@@ -483,7 +483,7 @@ func reportFor(u *user, now time.Time) report {
 	r := report{Name: u.Name, Disabled: u.Disabled, Limit5h: u.Limit5h, Limit7d: u.Limit7d,
 		MaxConcurrent: u.MaxConcurrent, RPM: u.RPM, Models: u.Models}
 	if st.led != nil {
-		r.SeriesEnd = now.UnixMilli()
+		r.SeriesEnd = seriesEnd(now)
 		r.BucketSeconds = int(bucketWidth / time.Second)
 		r.Series = st.led.series(u.Name, now)
 		r.Spend5h, r.Requests5h = st.led.spend(u.Name, window5h, now)

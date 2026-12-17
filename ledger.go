@@ -164,18 +164,28 @@ type bucket struct {
 	Requests int     `json:"requests"`
 }
 
-// series covers the same rolling interval as spend: (now-5h, now].
+// seriesEnd is the end of the newest bucket: now rounded up to a whole
+// bucket of Unix time, so buckets sit on the clock (:00, :10, ...) and keep
+// their contents between refreshes. The newest bucket is still filling.
+func seriesEnd(now time.Time) int64 {
+	w := bucketWidth.Milliseconds()
+	return (now.UnixMilli() + w - 1) / w * w
+}
+
+// series counts the same events as spend over 5 hours, (now-5h, now], in
+// clock-aligned buckets ending at seriesEnd. One bucket more than 5 hours
+// holds so that the whole window fits, so the oldest bucket is partial.
 // All users share one end time, so clients can add buckets by index.
 func (l *ledger) series(name string, now time.Time) []bucket {
-	bins := make([]bucket, window5h/bucketWidth)
+	bins := make([]bucket, window5h/bucketWidth+1)
 	evs := l.events[name]
-	end := now.UnixMilli()
+	from, to, end := now.Add(-window5h).UnixMilli(), now.UnixMilli(), seriesEnd(now)
 	for i := len(evs) - 1; i >= 0; i-- {
 		e := evs[i]
-		if e.T <= end-window5h.Milliseconds() {
+		if e.T <= from {
 			break
 		}
-		if e.T > end {
+		if e.T > to {
 			continue
 		}
 		b := &bins[len(bins)-1-int((end-e.T)/bucketWidth.Milliseconds())]

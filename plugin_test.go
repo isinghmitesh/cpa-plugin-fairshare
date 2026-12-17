@@ -294,21 +294,26 @@ func TestGeminiCountTokensNeverBlocked(t *testing.T) {
 }
 
 func TestSeriesBoundaries(t *testing.T) {
+	// Now is 450000 ms into a 10-minute interval, so the series ends at
+	// the next boundary, 150000 ms later.
 	now := time.UnixMilli(1700000250000)
-	e := func(age time.Duration, cost float64) event {
-		return event{T: now.Add(-age).UnixMilli(), User: "alice", Cost: cost}
+	if end := seriesEnd(now); end != 1700000400000 {
+		t.Fatalf("series end %d", end)
+	}
+	e := func(at time.Time, age time.Duration, cost float64) event {
+		return event{T: at.Add(-age).UnixMilli(), User: "alice", Cost: cost}
 	}
 	l := ledger{events: map[string][]event{"alice": {
-		e(window5h, 99), e(window5h-time.Millisecond, 1),
-		e(4*time.Hour, 2), e(4*time.Hour-time.Millisecond, 3),
-		e(bucketWidth, 4), e(bucketWidth-time.Millisecond, 0.001),
-		e(0, 0), e(-time.Millisecond, 99),
+		e(now, window5h, 99), e(now, window5h-time.Millisecond, 1),
+		e(now, 4*time.Hour, 2), e(now, 4*time.Hour-time.Millisecond, 3),
+		e(now, bucketWidth, 4), e(now, bucketWidth-time.Millisecond, 0.5),
+		e(now, 0, 0), e(now, -time.Millisecond, 99),
 	}}}
 	bins := l.series("alice", now)
-	if len(bins) != 30 {
+	if len(bins) != 31 {
 		t.Fatalf("got %d buckets", len(bins))
 	}
-	want := map[int]bucket{0: {1, 1}, 5: {2, 1}, 6: {3, 1}, 28: {4, 1}, 29: {0.001, 2}}
+	want := map[int]bucket{0: {1, 1}, 6: {5, 2}, 29: {4.5, 2}, 30: {0, 1}}
 	for i, b := range bins {
 		if b != want[i] {
 			t.Errorf("bucket %d: got %+v, want %+v", i, b, want[i])
@@ -319,6 +324,33 @@ func TestSeriesBoundaries(t *testing.T) {
 			t.Errorf("unexpected usage for bob in bucket %d", i)
 		}
 	}
+
+	// On a boundary the series ends now. A bucket excludes its start and
+	// includes its end.
+	on := time.UnixMilli(1700000400000)
+	if end := seriesEnd(on); end != on.UnixMilli() {
+		t.Fatalf("series end on a boundary %d", end)
+	}
+	l = ledger{events: map[string][]event{"alice": {
+		e(on, window5h, 99), e(on, window5h-time.Millisecond, 1),
+		e(on, bucketWidth, 2), e(on, bucketWidth-time.Millisecond, 3), e(on, 0, 4),
+	}}}
+	want = map[int]bucket{1: {1, 1}, 29: {2, 1}, 30: {7, 2}}
+	for i, b := range l.series("alice", on) {
+		if b != want[i] {
+			t.Errorf("on a boundary, bucket %d: got %+v, want %+v", i, b, want[i])
+		}
+	}
+}
+
+// sum adds a series. Tests compare sums because a request recorded just
+// before a 10-minute boundary lands in the bucket before the newest one.
+func sum(bins []bucket) (b bucket) {
+	for _, x := range bins {
+		b.Cost += x.Cost
+		b.Requests += x.Requests
+	}
+	return b
 }
 
 func TestSeriesReports(t *testing.T) {
@@ -337,7 +369,7 @@ func TestSeriesReports(t *testing.T) {
 	}
 	var me report
 	raw := get("/v0/resource/plugins/fairshare/me", &me)
-	if strings.Contains(raw, "bob") || me.Name != "alice" || me.SeriesEnd == 0 || me.BucketSeconds != 600 || len(me.Series) != 30 || me.Series[29] != (bucket{0.2, 1}) {
+	if strings.Contains(raw, "bob") || me.Name != "alice" || me.SeriesEnd == 0 || me.BucketSeconds != 600 || len(me.Series) != 31 || sum(me.Series) != (bucket{0.2, 1}) || me.SeriesEnd%600000 != 0 {
 		t.Fatalf("unexpected personal series: %s", raw)
 	}
 	var team struct {
@@ -348,7 +380,7 @@ func TestSeriesReports(t *testing.T) {
 		t.Fatalf("expected two aligned reports: %+v", team)
 	}
 	for _, u := range team.Users {
-		if len(u.Series) != 30 || u.Series[29] != (bucket{u.Spend5h, u.Requests5h}) || u.Spend5h != map[string]float64{"alice": 0.2, "bob": 0.4}[u.Name] {
+		if len(u.Series) != 31 || sum(u.Series) != (bucket{u.Spend5h, u.Requests5h}) || u.Spend5h != map[string]float64{"alice": 0.2, "bob": 0.4}[u.Name] {
 			t.Errorf("incorrect series for %s: %+v", u.Name, u)
 		}
 	}

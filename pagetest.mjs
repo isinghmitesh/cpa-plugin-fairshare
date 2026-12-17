@@ -25,8 +25,8 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
   const store = stored === undefined ? {} : { "cli-proxy-auth": stored };
   const handlers = {}, copied = [];
   const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
-  const history = { series_end_ms: 1700000000000, bucket_seconds: 600,
-    series: Array.from({ length: 30 }, (_, i) => ({ cost: i === 29 ? 1 : 0, requests: i === 29 ? 1 : 0 })) };
+  const history = { series_end_ms: 1700000400000, bucket_seconds: 600,
+    series: Array.from({ length: 31 }, (_, i) => ({ cost: i === 30 ? 1 : 0, requests: i === 30 ? 1 : 0 })) };
   const env = {
     window: { addEventListener: (event, fn) => { handlers[event] = fn; } },
     matchMedia: () => media,
@@ -168,8 +168,8 @@ const flush = () => new Promise(r => setImmediate(r));
 const button = (ids, label) => ids.out.find(n => n.tagName === "button" && n.text === label);
 const byTag = (ids, tag) => ids.out.find(n => n.tagName === tag);
 const seriesUser = (name, multiplier) => ({
-  name, series_end_ms: 1700000000000, bucket_seconds: 600,
-  series: Array.from({ length: 30 }, (_, i) => ({ cost: i * multiplier / 10, requests: i * multiplier })),
+  name, series_end_ms: 1700000400000, bucket_seconds: 600,
+  series: Array.from({ length: 31 }, (_, i) => ({ cost: i * multiplier / 10, requests: i * multiplier })),
   spend_5h: 43.5 * multiplier, requests_5h: 435 * multiplier, limit_5h: 100,
   spend_7d: 50 * multiplier, requests_7d: 500 * multiplier, limit_7d: 200
 });
@@ -178,31 +178,38 @@ const slider = ids => ids.out.find(n => n.type === "range");
 
 await run("admin chart sums the last four hours and inspects aligned intervals", { stored: MK, users: team }, async ({ ids }) => {
   const s = slider(ids);
-  assert(s.max === 23 && s.ariaLabel.includes("4 hours"), "expected 24 intervals");
-  assert(byTag(ids, "polyline").points.split(" ").length === 24, "spend series length");
-  assert(ids.out.find(n => n.tagName === "rect").parent.children.length === 24, "request series length");
-  assert(s["aria-valuetext"].endsWith("$8.70, 87 requests"), "latest team sum");
+  assert(s.max === 24 && s.ariaLabel.includes("4 hours"), "expected 25 intervals, the newest still filling");
+  assert(byTag(ids, "polyline").points.split(" ").length === 25, "spend series length");
+  assert(ids.out.find(n => n.tagName === "rect").parent.children.length === 25, "request series length");
+  assert(s["aria-valuetext"].endsWith("$9.00, 90 requests"), "latest team sum");
+  assert(s["aria-valuetext"].includes(" to now, "), "newest interval should end now");
+  const labels = ids.out.find(n => n.className === "axis").children.map(c => c.text);
+  // Whole hours, or hourly back from now where the time zone is off the ten-minute grid.
+  const onGrid = new Date(1700000400000).getTimezoneOffset() % 10 === 0;
+  const minutes = new Set(labels.slice(0, -1).map(t => t.slice(3)));
+  assert(labels.length >= 4 && labels.at(-1) === "Now" && labels.slice(0, -1).every(t => /^\d\d:\d\d$/.test(t)) &&
+    minutes.size === 1 && (!onGrid || minutes.has("00")), "hour labels: " + labels.join(" "));
   s.value = "0"; s.oninput();
   assert(s["aria-valuetext"].endsWith("$1.80, 18 requests"), "first four-hour bucket");
   s.onpointerdown({ preventDefault() {}, clientX: 25 });
   assert(s["aria-valuetext"].endsWith("$2.10, 21 requests"), "tap readout");
   s.onpointermove({ clientX: 500 });
-  assert(s.value === 23, "right edge not clamped");
+  assert(s.value === 24, "right edge not clamped");
   s.onblur();
   assert(byTag(ids, "output").textContent === "Per 10 min", "readout did not reset");
 });
 
 await run("five-hour view and person selection survive a refresh", { stored: MK, users: team }, async ({ ids, api }) => {
   button(ids, "5h").onclick();
-  assert(slider(ids).max === 29 && button(ids, "5h")["aria-pressed"] === "true", "five-hour range");
+  assert(slider(ids).max === 30 && button(ids, "5h")["aria-pressed"] === "true", "five-hour range");
   const picker = byTag(ids, "select");
   picker.value = "bob"; picker.onchange();
-  assert(slider(ids)["aria-valuetext"].endsWith("$5.80, 58 requests"), "person totals");
+  assert(slider(ids)["aria-valuetext"].endsWith("$6.00, 60 requests"), "person totals");
   assert(ids.out.find(n => n.className === "totals").text.includes("$87.00"), "wrong five-hour spend");
   await api.refresh();
-  assert(byTag(ids, "select").value === "bob" && slider(ids).max === 29, "lost filters");
+  assert(byTag(ids, "select").value === "bob" && slider(ids).max === 30, "lost filters");
   button(ids, "4h").onclick();
-  assert(slider(ids).max === 23, "range did not reset");
+  assert(slider(ids).max === 24, "range did not reset");
 });
 
 await run("empty history has an explicit message and finite coordinates", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {

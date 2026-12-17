@@ -88,8 +88,8 @@ const usagePage = `<!doctype html>
   .plot svg { width: 100%; height: 100%; position: relative; display: block; color: var(--ink); }
   .volume svg { color: var(--volume); }
   .axis { display: flex; justify-content: space-between; margin-left: 46px; position: relative; height: 18px; }
-  .axis span:not(:first-child):not(:last-child) { position: absolute; transform: translateX(-50%); }
-  .axis span:last-child { margin-left: auto; }
+  .axis span { position: absolute; transform: translateX(-50%); }
+  .axis span:last-child { position: static; transform: none; margin-left: auto; }
   .cursor { position: absolute; inset-block: 0; border-left: 1px solid currentColor; }
   .inspect { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; touch-action: pan-y; }
   .quiet { position: absolute; inset: 0; display: grid; place-items: center; }
@@ -409,9 +409,11 @@ function totals(users, personal) {
   return el("div", { className: "totals" }, total("Last 5 hours", "5h"), total("Last 7 days", "7d"), live);
 }
 
-// Every report in a response uses the same ten-minute intervals, oldest first.
+// Every report in a response uses the same ten-minute intervals, oldest first,
+// on the clock. The newest one is still filling, so a view of N hours shows
+// one interval more than N hours.
 function combine(users, hours) {
-  const size = hours * 3600 / users[0].bucket_seconds;
+  const size = Math.min(users[0].series.length, hours * 3600 / users[0].bucket_seconds + 1);
   const bins = users[0].series.slice(-size).map(() => ({ cost: 0, requests: 0 }));
   for (const u of users) {
     u.series.slice(-size).forEach((b, i) => {
@@ -468,16 +470,21 @@ function charts(users, hours) {
   const spend = plot(bins.map(b => b.cost), true);
   const requests = plot(bins.map(b => b.requests), false);
   const costLabel = el("output"), requestLabel = el("output");
-  const axis = el("div", { className: "axis" });
-  for (let i = 0; i <= hours; i++) {
-    const label = el("span", {}, i === hours ? "Now" : time(i * bins.length / hours));
-    label.style.left = i / hours * 100 + "%";
+  // Label whole hours. In time zones off the ten-minute grid, label every hour back from now instead.
+  const axis = el("div", { className: "axis" }), n = bins.length, perHour = 3600000 / step;
+  let marks = [];
+  for (let j = 0; j <= n; j++) if (new Date(start + j * step).getMinutes() === 0) marks.push(j);
+  if (!marks.length) for (let j = n - perHour; j > 0; j -= perHour) marks.unshift(j);
+  for (const j of marks.filter(j => j / n <= .9)) {
+    const label = el("span", {}, time(j));
+    label.style.left = j / n * 100 + "%";
     axis.append(label);
   }
+  axis.append(el("span", {}, "Now"));
   const inspect = el("input", { type: "range", className: "inspect", min: 0, max: bins.length - 1, value: bins.length - 1,
     ariaLabel: "Usage per 10 minutes over the last " + hours + " hours" });
   function read(i) {
-    const b = bins[i], when = time(i) + " to " + time(i + 1);
+    const b = bins[i], when = time(i) + " to " + (i === bins.length - 1 ? "now" : time(i + 1));
     const n = count(b.requests) + (b.requests === 1 ? " request" : " requests");
     for (const { cursor } of [spend, requests]) {
       cursor.hidden = false;
