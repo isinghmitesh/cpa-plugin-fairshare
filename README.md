@@ -16,7 +16,7 @@ It also serves a usage page where each person sees their spend, admins manage pe
 
 ## Install
 
-Fair Share runs on Linux (amd64, arm64), macOS (Apple silicon, Intel) and Windows (amd64). Each release is built on its own platform and tested by loading it into a real CLIProxyAPI core. It needs a core with plugin support. It has been tested with CLIProxyAPI 8.1.25 and 8.1.29. The Linux builds of the core marked `no-plugin` can't load it.
+Fair Share runs on Linux (amd64, arm64), macOS on Apple silicon and Windows (amd64). There is no build for Intel Macs, because there the core crashes on its first call into the plugin (tested with core 8.1.29). The likely cause is that Go keeps a fixed thread-local slot on Intel macOS, which the core and the plugin, both Go programs, would share. Each release is built on its own platform and tested by loading it into a real CLIProxyAPI core. It needs a core with plugin support. It has been tested with CLIProxyAPI 8.1.25 and 8.1.29. The Linux builds of the core marked `no-plugin` can't load it.
 
 ### From the plugin store
 

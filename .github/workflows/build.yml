@@ -24,8 +24,8 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: gofmt
@@ -44,10 +44,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # No darwin/amd64: there the core crashes on its first call into the plugin,
+        # likely because both Go runtimes use the same fixed thread-local slot.
         include:
           - { goos: linux, goarch: amd64, runner: ubuntu-24.04, ext: so, core: linux_amd64.tar.gz, exe: cli-proxy-api }
           - { goos: linux, goarch: arm64, runner: ubuntu-24.04-arm, ext: so, core: linux_aarch64.tar.gz, exe: cli-proxy-api }
-          - { goos: darwin, goarch: amd64, runner: macos-15-intel, ext: dylib, core: darwin_amd64.tar.gz, exe: cli-proxy-api }
           - { goos: darwin, goarch: arm64, runner: macos-15, ext: dylib, core: darwin_aarch64.tar.gz, exe: cli-proxy-api }
           - { goos: windows, goarch: amd64, runner: windows-2025, ext: dll, core: windows_amd64.zip, exe: cli-proxy-api.exe }
     defaults:
@@ -57,8 +58,8 @@ jobs:
       LIB: dist/fairshare.${{ matrix.ext }}
       CORE: core/${{ matrix.exe }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -103,7 +104,7 @@ jobs:
       - name: Package
         run: go run ./scripts/package -library "$LIB" -archive "$ARCHIVE"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.ARCHIVE }}
           path: |
@@ -119,7 +120,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
@@ -132,4 +133,4 @@ jobs:
           cat checksums.txt
           gh release create "$GITHUB_REF_NAME" ./*.zip checksums.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes "Built and tested by this workflow on Linux (amd64, arm64), macOS (amd64, arm64) and Windows (amd64). Install it from the CLIProxyAPI plugin store as the README describes, or unzip the file for your platform into the core's plugins folder."
+            --notes "Built and tested by this workflow on Linux (amd64, arm64), macOS on Apple silicon (arm64) and Windows (amd64). Install it from the CLIProxyAPI plugin store as the README describes, or unzip the file for your platform into the core's plugins folder."

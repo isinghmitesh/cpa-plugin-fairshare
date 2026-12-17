@@ -60,11 +60,12 @@ stop() {
 fail() {
   echo "FAIL: $*" >&2
   echo "--- core log" >&2
-  tail -n 60 "$W/core.log" >&2 || true
+  tail -n "${SMOKE_LOG_LINES:-60}" "$W/core.log" >&2 || true
   stop
   exit 1
 }
 trap stop EXIT
+trap 'exit 1' INT TERM HUP PIPE
 
 for _ in $(seq 1 60); do
   curl -fsS -o /dev/null "$URL/v0/management/plugins" -H "Authorization: Bearer $MGMT" 2>/dev/null && break
