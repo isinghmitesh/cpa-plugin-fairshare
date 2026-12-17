@@ -1,0 +1,181 @@
+# Fair Share
+
+Fair Share is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin for teams that pool their Claude, Codex and Gemini subscriptions behind one proxy. It gives each teammate their own API key, with limits on how much of the pool that person can use. It runs inside the core, so there is no separate server. It works with the plain core and with EasyCLIProxyAPI, which runs the same core.
+
+Each person has a name and a key. The plugin enforces these limits per person:
+
+- Dollar limits over the last 5 hours and the last 7 days, priced at API list prices.
+- A cap on requests running at once.
+- A cap on requests started per minute.
+- An allowed-models list, written as globs such as `claude-*`.
+- A disabled switch, which keeps the person in the config but refuses their key.
+
+A request over a limit gets an error in the client's own format (Anthropic, OpenAI or Gemini). Budget errors carry `Retry-After` and `X-Should-Retry: false`. Token counting requests are never blocked. Keys listed in the core's own `access.api-keys` are never limited.
+
+It also serves a usage page where each person sees their spend, admins manage people, and new teammates get one command that points Claude Code, Codex and the Antigravity CLI at the proxy.
+
+## Install
+
+Fair Share runs on Linux (amd64, arm64), macOS (Apple silicon, Intel) and Windows (amd64). Each release is built on its own platform and tested by loading it into a real CLIProxyAPI core. It needs a core with plugin support. It has been tested with CLIProxyAPI 8.1.25 and 8.1.29. The Linux builds of the core marked `no-plugin` can't load it.
+
+### From the plugin store
+
+1. Open the core's `config.yaml`. In EasyCLIProxyAPI on a Mac it is `~/Library/Application Support/com.cpa.gui/cpa-core/config.yaml`. On other systems it sits in the `cpa-core` folder of the app's data folder.
+2. Turn plugins on and add this repository's registry:
+
+   ```yaml
+   plugins:
+     enabled: true
+     store-sources:
+       - "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/registry.json"
+   ```
+
+   The core reloads `config.yaml` when it changes.
+3. Open the plugin store in the Management Center, find Fair Share and install it. Or install it through the management API:
+
+   ```sh
+   curl -X POST http://127.0.0.1:8317/v0/management/plugin-store/fairshare/install \
+     -H "Authorization: Bearer <management key>"
+   ```
+
+The core downloads the zip for its own platform from this repository's latest release and checks it against `checksums.txt`. It saves the library as `plugins/<os>/<arch>/fairshare-v<version>.<ext>` and enables the plugin. To update after a new release, install it again from the store. On Windows, turn the plugin off first, because the core can't replace a library that is loaded there.
+
+### By hand
+
+1. Download `fairshare_<version>_<os>_<arch>.zip` for your platform and `checksums.txt` from the [latest release](https://github.com/isinghmitesh/cpa-plugin-fairshare/releases/latest). Check the zip with `sha256sum`, `shasum -a 256` or `Get-FileHash`.
+2. Unzip `fairshare.so`, `fairshare.dylib` or `fairshare.dll` into the core's `plugins/<os>/<arch>/` folder, for example `plugins/linux/amd64/` or `plugins/windows/amd64/`.
+3. In `config.yaml`, set `plugins.enabled: true` and `plugins.configs.fairshare.enabled: true`.
+
+Use one route or the other on a machine, not both. Otherwise the core finds two copies of the plugin.
+
+To remove Fair Share, turn it off in the Management Center or set `plugins.configs.fairshare.enabled: false`, then delete the library. The config block and the usage file stay.
+
+## Managing people
+
+Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for example `https://proxy.example.com/v0/resource/plugins/fairshare/usage`. The Management Center lists it under Plugins as "Team usage", and so does the EasyCLIProxyAPI app.
+
+- **Teammates** paste their own key and see their usage against their limits, plus their setup command.
+- **Admins** tick "Admin" and paste the management key. They can add a person, which generates a key and shows the setup commands to send them. Under "Limits and actions" on a person's card they can set that person's 5-hour and 7-day dollar limits, max running requests and requests per minute, and disable or remove them. They can also set the defaults for everyone.
+
+Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key.
+
+The page has one card per person. A card's bars and edge are green below 80% of a limit, amber from 80%, and red at the limit. Admins also see totals at the top. The layout works on phones down to 320px wide. The page refreshes every minute unless someone is typing or has a card's settings open. It follows the Management Center's light or dark theme, or the system's.
+
+Set `public_url` to the address teammates use to reach the proxy. The setup commands for a new person use it. Without it they use the address the page was opened on, which may be `http://127.0.0.1:8317`.
+
+If a reverse proxy in front of the core only lets some paths through, also allow `/v0/resource/plugins/fairshare/usage` and `/v0/resource/plugins/fairshare/me`.
+
+## Setting up a teammate's agents
+
+On a Mac or Linux, a teammate runs:
+
+```sh
+curl -fsSL https://<proxy>/v0/resource/plugins/fairshare/setup.sh | FAIRSHARE_KEY=sk-team-... sh
+curl -fsSL https://<proxy>/v0/resource/plugins/fairshare/setup.sh | sh -s -- --undo
+```
+
+[setup.sh](setup.sh) checks the key against the proxy, saves it in `~/.config/fairshare/key` (mode 600), and configures each agent it finds:
+
+| Agent | What changes |
+| --- | --- |
+| Claude Code | `~/.claude/settings.json`: `env.ANTHROPIC_BASE_URL` and `env.ANTHROPIC_AUTH_TOKEN`. The file is set to mode 600. |
+| Codex | `~/.codex/config.toml`: a `fairshare` model provider that reads the key file, made the default. A previous `model_provider` line is kept as a comment and restored on undo. |
+| Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/settings.json`: `modelProvider: "gemini"`, `model` from `agy_model`, and one custom model per `agy_models` entry. `~/.zshrc` or `~/.bashrc` gets `GOOGLE_GEMINI_BASE_URL` and a `GEMINI_API_KEY` read from the key file. |
+
+It copies each file to `<file>.fairshare-<time>` before changing it and leaves everything else in the file alone. Running it again gives the same result. Undo removes only what it added. Its only network request is the key check. It edits JSON with `osascript` on macOS, or with `node` or `python3`.
+
+On Windows, a teammate runs this in PowerShell. It works in Windows PowerShell 5.1 and PowerShell 7:
+
+```powershell
+& ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Key sk-team-...
+& ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Undo
+```
+
+[setup.ps1](setup.ps1) makes the same changes in `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex` and `%USERPROFILE%\.gemini\antigravity-cli`, with three differences:
+
+- The key and the `agy` variables are Windows user environment variables: `FAIRSHARE_KEY`, `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL`. New terminals get them after the terminal app restarts. The PowerShell window that ran the script has them at once.
+- Codex reads the key from `FAIRSHARE_KEY` (`env_key`), not from a key file.
+- If `GEMINI_API_KEY` or `GOOGLE_GEMINI_BASE_URL` already had a value, the script saves it in `%USERPROFILE%\.config\fairshare\setup-state`, and undo puts it back.
+
+It has its own small JSON reader and writer, so it needs nothing installed. For the same input it writes the same bytes as `setup.sh`. It keeps the line endings of `config.toml`. If Windows PowerShell 5.1 says it could not create a secure channel while downloading the script, run `[Net.ServicePointManager]::SecurityProtocol = 'Tls12'` first, or use PowerShell 7.
+
+Neither script restores a JSON value it replaced. Undo removes `model` in `agy`'s settings and `ANTHROPIC_BASE_URL` in Claude's, even if they held something before.
+
+`agy` needs a default model that the pool has. Its own default may not be in the pool. Set `agy_model` to a label from `agy`'s `/model` list, such as `Gemini 4 Hydrogen (High)`. `agy_models` adds pool models such as `claude-opus-5-5` to `agy`, labelled "claude-opus-5-5 (team)". The proxy translates the requests.
+
+## Configuration
+
+The usage page saves through the core's config API (`/v8/management/config/plugins/configs/fairshare`), and the core reloads the plugin within a second or two. You can also edit `plugins.configs.fairshare` in `config.yaml`:
+
+```yaml
+plugins:
+  configs:
+    fairshare:
+      enabled: true
+      data_file: ~/.config/fairshare/usage.jsonl     # the default
+      public_url: https://proxy.example.com
+      agy_model: Gemini 4 Hydrogen (High)            # agy's default model, by label
+      agy_models: [claude-opus-5-5, gpt-6.1-sol]      # extra pool models offered in agy
+      limit_5h: 40          # dollars per person in any 5 hours, 0 = no limit
+      limit_7d: 400         # dollars per person in any 7 days, 0 = no limit
+      max_concurrent: 0     # requests running at once, 0 = no limit
+      rpm: 0                # requests started per minute, 0 = no limit
+      users:
+        - name: alice
+          key: sk-team-...
+        - name: bob
+          key: sk-team-...
+          limit_7d: 800     # overrides the default for bob only
+          models: ["claude-*"]
+          max_concurrent: 2
+          disabled: false
+      prices:               # optional, checked before the built-in table
+        - {match: "claude-opus*", input: 5, output: 25, cache_read: 0.5, cache_write: 6.25}
+```
+
+Keys must be at least 20 characters and unique. `data_file` takes an absolute path or one starting with `~/`. On Windows, `~/` is `%USERPROFILE%`. The core rejects a bad config and keeps the previous one active.
+
+## Endpoints
+
+| Path | Auth | Returns |
+| --- | --- | --- |
+| `/v0/resource/plugins/fairshare/usage` | none, the page asks for a key | The usage page |
+| `/v0/resource/plugins/fairshare/me` | the person's key as `Authorization: Bearer` | That person's usage as JSON |
+| `/v0/resource/plugins/fairshare/setup.sh` | none, it holds no secrets | The Mac and Linux agent installer, with `public_url` and the `agy` models filled in |
+| `/v0/resource/plugins/fairshare/setup.ps1` | none, it holds no secrets | The same installer for Windows PowerShell |
+| `/v0/management/fairshare/usage` | management key | Everyone's usage as JSON |
+
+## How it works
+
+| Hook | What it does |
+| --- | --- |
+| `frontend_auth` | Accepts team keys. The core records the caller as `fairshare:<name>`. |
+| `request.intercept_before` | Checks limits before the core picks an account. It receives no request body. |
+| `request.complete` | Frees the running-request slot. |
+| `usage.handle` | Prices each finished call and appends it to `data_file`. |
+
+The usage file keeps 7 days of events. The plugin rewrites it when it loads and after every 1000 events. If the plugin ever errors on a request, the core skips the plugin and lets the request through, so a plugin bug can't block other users.
+
+The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It starts no goroutines and makes no network connections. The usage page loads no external scripts. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+
+## Building and testing
+
+The plugin is a Go shared library, so building it needs cgo and a C compiler.
+
+```sh
+go test ./...
+node pagetest.mjs page.go     # the usage page's script against a fake DOM
+go build -trimpath -buildmode=c-shared -o fairshare.dylib .   # fairshare.so on Linux, fairshare.dll on Windows
+
+# Load the library into a real core on a spare port and check it over HTTP.
+bash scripts/smoke.sh /path/to/cli-proxy-api fairshare.dylib darwin arm64
+
+# Then compare setup.sh with setup.ps1 on the same fixture homes. Needs pwsh and node.
+bash scripts/smoke.sh /path/to/cli-proxy-api fairshare.dylib darwin arm64 bash setuptest/parity.sh
+```
+
+[The build workflow](.github/workflows/build.yml) runs all of this on every push. On Windows it also runs `setup.ps1` for real in Windows PowerShell 5.1 and PowerShell 7 ([setuptest/windows.ps1](setuptest/windows.ps1)). Pushing a tag such as `v1.2.3` publishes a release with one zip per platform and `checksums.txt`, which is what the plugin store installs from.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

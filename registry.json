@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "fairshare",
+      "name": "Fair Share",
+      "description": "Gives each teammate their own API key, with dollar, running-request, per-minute and model limits on top of the pooled accounts. Includes a usage page and one-command agent setup for Mac, Linux and Windows.",
+      "author": "isinghmitesh",
+      "repository": "https://github.com/isinghmitesh/cpa-plugin-fairshare",
+      "homepage": "https://github.com/isinghmitesh/cpa-plugin-fairshare",
+      "license": "MIT",
+      "tags": ["Management", "Quota", "Access Control"]
+    }
+  ]
+}

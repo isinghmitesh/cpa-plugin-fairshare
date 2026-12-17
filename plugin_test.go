@@ -1,0 +1,294 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func call(t *testing.T, method string, req any) map[string]any {
+	t.Helper()
+	body, _ := json.Marshal(req)
+	raw, err := safeHandle(method, body)
+	if err != nil {
+		t.Fatalf("%s: %v", method, err)
+	}
+	var env struct {
+		OK     bool
+		Result map[string]any
+		Error  *envelopeError
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("%s: bad envelope %s", method, raw)
+	}
+	if !env.OK {
+		t.Fatalf("%s: error %+v", method, env.Error)
+	}
+	return env.Result
+}
+
+const aliceKey = "sk-team-aaaaaaaaaaaaaaaaaaaaaaaa"
+const bobKey = "sk-team-bbbbbbbbbbbbbbbbbbbbbbbb"
+
+func setup(t *testing.T, extra string) {
+	t.Helper()
+	dir := t.TempDir()
+	yml := "data_file: " + filepath.Join(dir, "usage.jsonl") + `
+limit_5h: 1
+limit_7d: 10
+users:
+  - name: alice
+    key: ` + aliceKey + `
+  - name: bob
+    key: ` + bobKey + `
+    limit_5h: 0
+    models: ["claude-*"]
+    max_concurrent: 1
+` + extra
+	st.led = nil
+	st.active = map[string]activeRequest{}
+	st.recent = map[string][]time.Time{}
+	st.seenUsage = map[string]time.Time{}
+	call(t, "plugin.register", map[string]any{"config_yaml": []byte(yml), "schema_version": 13})
+}
+
+func auth(t *testing.T, key string) map[string]any {
+	return call(t, "frontend_auth.authenticate", map[string]any{
+		"Method": "POST", "Path": "/v1/messages",
+		"Headers": map[string][]string{"X-Api-Key": {key}},
+	})
+}
+
+func intercept(t *testing.T, principal, id, model string) map[string]any {
+	return call(t, "request.intercept_before", map[string]any{
+		"RequestID": id, "SourceFormat": "claude", "RequestedModel": model, "Model": model,
+		"CallerScope": callerScopeFor(principal), "Metadata": map[string]any{"request_path": "/v1/messages"},
+	})
+}
+
+func usage(t *testing.T, principal, id, model string, in, out int64) {
+	call(t, "usage.handle", map[string]any{
+		"RequestID": id, "Provider": "claude", "Model": model, "APIKey": principal,
+		"Detail": map[string]any{"InputTokens": in, "OutputTokens": out, "TotalTokens": in + out},
+	})
+}
+
+func TestAuth(t *testing.T) {
+	setup(t, "")
+	r := auth(t, aliceKey)
+	if r["Authenticated"] != true || r["Principal"] != "fairshare:alice" {
+		t.Fatalf("alice: %v", r)
+	}
+	if r := auth(t, "sk-team-unknownunknownunknown"); r["Authenticated"] != false || r["DenyStatusCode"] != nil {
+		t.Fatalf("unknown key should be passed on: %v", r)
+	}
+	r = call(t, "frontend_auth.authenticate", map[string]any{"Headers": map[string][]string{"Authorization": {"Bearer " + bobKey}}})
+	if r["Principal"] != "fairshare:bob" {
+		t.Fatalf("bearer: %v", r)
+	}
+}
+
+func TestLimitsAndUsage(t *testing.T) {
+	setup(t, "")
+	if r := intercept(t, "fairshare:alice", "r1", "claude-opus-5-5"); r["Terminate"] == true {
+		t.Fatalf("first request blocked: %v", r)
+	}
+	call(t, "request.complete", map[string]any{"RequestID": "r1"})
+	// 200k input at $4/M = $0.80; 10k output at $20/M = $0.20; total $1.00 hits the $1 5h limit.
+	usage(t, "fairshare:alice", "r1", "claude-opus-5-5", 200_000, 10_000)
+	usage(t, "fairshare:alice", "r1", "claude-opus-5-5", 200_000, 10_000) // duplicate delivery is ignored
+	r := intercept(t, "fairshare:alice", "r2", "claude-opus-5-5")
+	if r["Terminate"] != true || r["StatusCode"].(float64) != 429 {
+		t.Fatalf("expected 429, got %v", r)
+	}
+	h := r["ResponseHeaders"].(map[string]any)
+	if h["X-Should-Retry"].([]any)[0] != "false" || h["Retry-After"] == nil {
+		t.Fatalf("headers: %v", h)
+	}
+	var body map[string]any
+	raw, _ := json.Marshal(r["ResponseBody"])
+	var b64 []byte
+	json.Unmarshal(raw, &b64)
+	json.Unmarshal(b64, &body)
+	if body["type"] != "error" || !strings.Contains(body["error"].(map[string]any)["message"].(string), "$1.00 of the $1 limit for the last 5 hours") {
+		t.Fatalf("body: %s", b64)
+	}
+	// bob has no 5h limit and is unaffected by alice.
+	if r := intercept(t, "fairshare:bob", "r3", "claude-sonnet-5-5"); r["Terminate"] == true {
+		t.Fatalf("bob blocked: %v", r)
+	}
+	// Native keys are never touched.
+	if r := intercept(t, "owner-native-key", "r4", "claude-opus-5-5"); r["Terminate"] == true {
+		t.Fatalf("native key blocked: %v", r)
+	}
+}
+
+func TestModelsAndConcurrency(t *testing.T) {
+	setup(t, "")
+	if r := intercept(t, "fairshare:bob", "b1", "gpt-6-luna"); r["Terminate"] != true || r["StatusCode"].(float64) != 403 {
+		t.Fatalf("model not allowed should be 403: %v", r)
+	}
+	if r := intercept(t, "fairshare:bob", "b2", "claude-haiku-5-5"); r["Terminate"] == true {
+		t.Fatalf("allowed model blocked: %v", r)
+	}
+	if r := intercept(t, "fairshare:bob", "b2", "claude-haiku-5-5"); r["Terminate"] == true {
+		t.Fatalf("same request id again should pass: %v", r)
+	}
+	if r := intercept(t, "fairshare:bob", "b3", "claude-haiku-5-5"); r["Terminate"] != true {
+		t.Fatalf("second concurrent request should be refused: %v", r)
+	}
+	call(t, "request.complete", map[string]any{"RequestID": "b2"})
+	if r := intercept(t, "fairshare:bob", "b4", "claude-haiku-5-5"); r["Terminate"] == true {
+		t.Fatalf("slot should be free after completion: %v", r)
+	}
+}
+
+func TestLedgerSurvivesReload(t *testing.T) {
+	setup(t, "")
+	usage(t, "fairshare:alice", "x1", "claude-sonnet-5-5", 100_000, 0) // $0.20
+	path := st.led.path
+	st.led = nil
+	call(t, "plugin.reconfigure", map[string]any{"config_yaml": []byte("data_file: " + path + "\nusers: [{name: alice, key: " + aliceKey + "}]"), "schema_version": 13})
+	if c, n := st.led.spend("alice", window7d, time.Now()); n != 1 || c < 0.199 || c > 0.201 {
+		t.Fatalf("after reload: cost %v requests %d", c, n)
+	}
+}
+
+func TestSplitTokens(t *testing.T) {
+	// Anthropic: cache counted separately, total includes it.
+	if in, _, cr, cw := splitTokens("claude", 10, 5, 100, 100, 50, 165); in != 10 || cr != 100 || cw != 50 {
+		t.Fatalf("claude: %d %d %d", in, cr, cw)
+	}
+	// OpenAI style: cached tokens are part of input.
+	if in, _, cr, _ := splitTokens("codex", 110, 5, 100, 0, 0, 115); in != 10 || cr != 100 {
+		t.Fatalf("openai: %d %d", in, cr)
+	}
+}
+
+func TestConfigErrors(t *testing.T) {
+	bad := []string{
+		"users: [{name: a, key: short}]",
+		"users: [{name: a, key: " + aliceKey + "}, {name: A, key: " + bobKey + "}]",
+		"users: [{name: a, key: " + aliceKey + "}, {name: b, key: " + aliceKey + "}]",
+		"users: [{name: 'a b', key: " + aliceKey + "}]",
+		"limit_5h: -1",
+		"public_url: mac-mini.example.ts.net",
+		"public_url: 'https://h.example/$(touch x)'",
+		"public_url: \"https://h.example/'; calc; '\"",
+		"agy_model: 'Gemini \"4\"'",
+		"agy_model: \"it's\"",
+		"agy_models: ['$(touch x)']",
+		"agy_models: ['a b']",
+	}
+	for _, y := range bad {
+		if _, err := parseConfig([]byte(y)); err == nil {
+			t.Errorf("expected error for %q", y)
+		}
+	}
+	if _, err := parseConfig([]byte("public_url: https://mac-mini.example.ts.net")); err != nil {
+		t.Errorf("https public_url rejected: %v", err)
+	}
+}
+
+func TestGlob(t *testing.T) {
+	cases := map[[2]string]bool{
+		{"claude-*", "claude-opus-5-5"}: true, {"gpt-*luna*", "gpt-6-luna"}: true,
+		{"gpt-*luna*", "gpt-6-sol"}: false, {"*", "x/y"}: true, {"a*b*c", "abc"}: true, {"a*b*c", "acb"}: false,
+	}
+	for c, want := range cases {
+		if glob(c[0], c[1]) != want {
+			t.Errorf("glob(%q, %q) != %v", c[0], c[1], want)
+		}
+	}
+}
+
+func TestManagement(t *testing.T) {
+	setup(t, "")
+	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/me",
+		"Headers": map[string][]string{"Authorization": {"Bearer " + aliceKey}}})
+	if r["StatusCode"].(float64) != 200 {
+		t.Fatalf("me: %v", r)
+	}
+	r = call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/me",
+		"Headers": map[string][]string{"Authorization": {"Bearer nope"}}})
+	if r["StatusCode"].(float64) != 401 {
+		t.Fatalf("me with bad key: %v", r)
+	}
+	r = call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/management/fairshare/usage"})
+	if r["StatusCode"].(float64) != 200 {
+		t.Fatalf("admin usage: %v", r)
+	}
+}
+
+func TestSetupScript(t *testing.T) {
+	setup(t, "public_url: https://proxy.example.ts.net/\nagy_model: Gemini 4 Hydrogen (High)\nagy_models: [claude-opus-5-5, gpt-6.1-sol]\n")
+	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/setup.sh"})
+	if r["StatusCode"].(float64) != 200 {
+		t.Fatalf("setup.sh: %v", r)
+	}
+	raw, err := base64.StdEncoding.DecodeString(r["Body"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	for _, want := range []string{
+		`BASE="${FAIRSHARE_URL:-https://proxy.example.ts.net}"`,
+		`AGY_MODEL="${FAIRSHARE_AGY_MODEL-Gemini 4 Hydrogen (High)}"`,
+		`AGY_MODELS="${FAIRSHARE_AGY_MODELS-claude-opus-5-5 gpt-6.1-sol}"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("setup.sh is missing %s", want)
+		}
+	}
+	if strings.Contains(body, "__FAIRSHARE_URL__") || strings.Contains(body, "__AGY_MODEL") {
+		t.Error("setup.sh still has a placeholder")
+	}
+
+	r = call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/setup.ps1"})
+	if r["StatusCode"].(float64) != 200 {
+		t.Fatalf("setup.ps1: %v", r)
+	}
+	raw, err = base64.StdEncoding.DecodeString(r["Body"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = string(raw)
+	for _, want := range []string{
+		`$Base = 'https://proxy.example.ts.net'`,
+		`$AgyModel = 'Gemini 4 Hydrogen (High)'`,
+		`$AgyModels = 'claude-opus-5-5 gpt-6.1-sol'`,
+		`param([string]$Key = "", [switch]$Undo)`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("setup.ps1 is missing %s", want)
+		}
+	}
+	if strings.Contains(body, "__FAIRSHARE_URL__") || strings.Contains(body, "__AGY_MODEL") {
+		t.Error("setup.ps1 still has a placeholder")
+	}
+	// Windows PowerShell 5.1 reads a response without a byte order mark as
+	// Latin-1 in some paths, so the script stays ASCII.
+	for i, c := range body {
+		if c > 126 || (c < 32 && c != '\n' && c != '\r' && c != '\t') {
+			t.Fatalf("setup.ps1 has a non-ASCII character at byte %d", i)
+		}
+	}
+}
+
+func TestGeminiCountTokensNeverBlocked(t *testing.T) {
+	setup(t, "")
+	r := call(t, "request.intercept_before", map[string]any{"RequestID": "ct1", "SourceFormat": "gemini", "Model": "gemini-4-hydrogen",
+		"CallerScope": callerScopeFor(principalFor("bob")), "Metadata": map[string]any{"request_path": "/v1beta/models/gemini-4-hydrogen:countTokens"}})
+	if r["Terminate"] == true {
+		t.Fatalf("countTokens was blocked: %v", r)
+	}
+	// bob may only use claude-* models, so the same model on a real call is refused.
+	r = call(t, "request.intercept_before", map[string]any{"RequestID": "gc1", "SourceFormat": "gemini", "Model": "gemini-4-hydrogen",
+		"CallerScope": callerScopeFor(principalFor("bob")), "Metadata": map[string]any{"request_path": "/v1beta/models/gemini-4-hydrogen:streamGenerateContent"}})
+	if r["Terminate"] != true {
+		t.Fatalf("expected the generate call to be refused: %v", r)
+	}
+}

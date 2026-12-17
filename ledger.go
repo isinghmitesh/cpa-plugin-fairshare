@@ -1,0 +1,174 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+)
+
+const (
+	window5h = 5 * time.Hour
+	window7d = 7 * 24 * time.Hour
+	keepFor  = window7d
+)
+
+// event is one finished model call by a team member. Cost is US dollars.
+type event struct {
+	T     int64   `json:"t"` // unix milliseconds
+	User  string  `json:"u"`
+	Model string  `json:"m"`
+	Cost  float64 `json:"c"`
+	In    int64   `json:"in,omitempty"`
+	Out   int64   `json:"out,omitempty"`
+	CR    int64   `json:"cr,omitempty"`
+	CW    int64   `json:"cw,omitempty"`
+}
+
+// ledger keeps the last 7 days of events in memory and in a JSON lines file.
+// Each event is appended as it arrives; the file is rewritten without old
+// events when it is loaded and after every 1000 appends.
+type ledger struct {
+	path    string
+	events  map[string][]event // by user name, oldest first
+	appends int
+}
+
+func loadLedger(path string, now time.Time) (*ledger, error) {
+	l := &ledger{path: path, events: map[string][]event{}}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("fairshare: create data folder: %w", err)
+	}
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return l, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("fairshare: open usage file: %w", err)
+	}
+	defer f.Close()
+	cutoff := now.Add(-keepFor).UnixMilli()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		var e event
+		if json.Unmarshal(sc.Bytes(), &e) != nil || e.User == "" || e.T < cutoff {
+			continue
+		}
+		l.events[e.User] = append(l.events[e.User], e)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("fairshare: read usage file: %w", err)
+	}
+	for name := range l.events {
+		evs := l.events[name]
+		sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
+	}
+	if err := l.rewrite(); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+func (l *ledger) add(e event, now time.Time) error {
+	evs := append(l.events[e.User], e)
+	if n := len(evs); n > 1 && evs[n-1].T < evs[n-2].T {
+		sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
+	}
+	l.events[e.User] = evs
+	l.prune(now)
+	l.appends++
+	if l.appends >= 1000 {
+		l.appends = 0
+		return l.rewrite()
+	}
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("fairshare: append usage: %w", err)
+	}
+	_, werr := f.Write(append(line, '\n'))
+	cerr := f.Close()
+	if werr != nil {
+		return fmt.Errorf("fairshare: append usage: %w", werr)
+	}
+	return cerr
+}
+
+func (l *ledger) prune(now time.Time) {
+	cutoff := now.Add(-keepFor).UnixMilli()
+	for name, evs := range l.events {
+		i := sort.Search(len(evs), func(i int) bool { return evs[i].T >= cutoff })
+		if i == len(evs) {
+			delete(l.events, name)
+		} else if i > 0 {
+			l.events[name] = append([]event(nil), evs[i:]...)
+		}
+	}
+}
+
+// rewrite replaces the file with the events kept in memory.
+func (l *ledger) rewrite() error {
+	tmp := l.path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("fairshare: rewrite usage file: %w", err)
+	}
+	w := bufio.NewWriter(f)
+	names := make([]string, 0, len(l.events))
+	for name := range l.events {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		for _, e := range l.events[name] {
+			line, _ := json.Marshal(e)
+			w.Write(line)
+			w.WriteByte('\n')
+		}
+	}
+	if err := w.Flush(); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return fmt.Errorf("fairshare: rewrite usage file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("fairshare: rewrite usage file: %w", err)
+	}
+	return os.Rename(tmp, l.path)
+}
+
+// spend sums a person's cost and request count over the window ending now.
+func (l *ledger) spend(name string, window time.Duration, now time.Time) (cost float64, requests int) {
+	evs := l.events[name]
+	since := now.Add(-window).UnixMilli()
+	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > since })
+	for _, e := range evs[i:] {
+		cost += e.Cost
+		requests++
+	}
+	return cost, requests
+}
+
+// freesUpAt is when enough old usage leaves the window for spend to drop
+// below limit.
+func (l *ledger) freesUpAt(name string, window time.Duration, limit float64, now time.Time) time.Time {
+	evs := l.events[name]
+	since := now.Add(-window).UnixMilli()
+	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > since })
+	total, _ := l.spend(name, window, now)
+	for _, e := range evs[i:] {
+		total -= e.Cost
+		if total < limit {
+			return time.UnixMilli(e.T).Add(window)
+		}
+	}
+	return now
+}
