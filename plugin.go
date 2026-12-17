@@ -460,6 +460,9 @@ func firstNonEmpty(vs ...string) string {
 // ---------- usage reports ----------
 
 type report struct {
+	SeriesEnd     int64    `json:"series_end_ms"`
+	BucketSeconds int      `json:"bucket_seconds"`
+	Series        []bucket `json:"series"`
 	Name          string   `json:"name"`
 	Disabled      bool     `json:"disabled,omitempty"`
 	Spend5h       float64  `json:"spend_5h"`
@@ -480,6 +483,9 @@ func reportFor(u *user, now time.Time) report {
 	r := report{Name: u.Name, Disabled: u.Disabled, Limit5h: u.Limit5h, Limit7d: u.Limit7d,
 		MaxConcurrent: u.MaxConcurrent, RPM: u.RPM, Models: u.Models}
 	if st.led != nil {
+		r.SeriesEnd = now.UnixMilli()
+		r.BucketSeconds = int(bucketWidth / time.Second)
+		r.Series = st.led.series(u.Name, now)
 		r.Spend5h, r.Requests5h = st.led.spend(u.Name, window5h, now)
 		r.Spend7d, r.Requests7d = st.led.spend(u.Name, window7d, now)
 		var until time.Time

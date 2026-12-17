@@ -4,6 +4,10 @@ const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>"));
 
 class Node_ {
   constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.hidden = false; this.textContent = ""; this.listeners = {}; this.parent = null; }
+  setAttribute(name, value) { this[name] = String(value); }
+  scrollIntoView() {}
+  focus() {}
+  getBoundingClientRect() { return { left: 10, width: 240 }; }
   append(...ks) { for (const k of ks) { const n = typeof k === "string" ? Object.assign(new Node_("#text"), { textContent: k }) : k; n.parent = this; this.children.push(n); } }
   prepend(...ks) { const old = this.children; this.children = []; this.append(...ks); this.children.push(...old); }
   replaceChildren(...ks) { this.children = []; this.append(...ks); }
@@ -13,24 +17,34 @@ class Node_ {
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false }) {
+function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, accepted = true }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
   const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }], ...(publicURL ? { public_url: publicURL, agy_model: "Gemini 4 Hydrogen (High)" } : {}) };
   const store = stored === undefined ? {} : { "cli-proxy-auth": stored };
+  const handlers = {}, copied = [];
+  const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
+  const history = { series_end_ms: 1700000000000, bucket_seconds: 600,
+    series: Array.from({ length: 30 }, (_, i) => ({ cost: i === 29 ? 1 : 0, requests: i === 29 ? 1 : 0 })) };
   const env = {
+    window: { addEventListener: (event, fn) => { handlers[event] = fn; } },
+    matchMedia: () => media,
     document: {
-      querySelector: s => { const id = s.slice(1); if (ids[id]) return ids[id]; return ids.out.find(n => n.id === id); },
+      documentElement: new Node_("html"),
+      querySelector: s => {
+        if (s.startsWith("#out details")) return ids.out.find(n => n.className === "edit" && n.open || n.className === "form" && !n.hidden);
+        const id = s.slice(1); if (ids[id]) return ids[id]; return ids.out.find(n => n.id === id); },
       createElement: tag => new Node_(tag),
+      createElementNS: (ns, tag) => new Node_(tag),
     },
     localStorage: { getItem: k => (k in store ? store[k] : null) },
     location: { origin: "http://127.0.0.1:8317", host: "127.0.0.1:8317", pathname: "/v0/resource/plugins/fairshare/usage", href: "http://127.0.0.1:8317/v0/resource/plugins/fairshare/usage" },
     fetch: async (path, opts = {}) => {
-      calls.push({ path, method: opts.method || "GET", auth: opts.headers?.Authorization });
+      calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization });
       const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
-      if (path === "me") return opts.headers?.Authorization === "Bearer sk-team-abc" ? resp(200, { name: "zoe", spend_5h: 0, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0 }) : resp(401, {});
-      if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: [{ name: "alice", spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 }] }) : resp(usageStatus, { error: "bad" });
+      if (path === "me") return opts.headers?.Authorization === "Bearer sk-team-abc" ? resp(200, { ...history, name: "zoe", spend_5h: 1, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0 }) : resp(401, {});
+      if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: users || cfg.users.map(u => ({ ...history, name: u.name, disabled: u.disabled, spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 })) }) : resp(usageStatus, { error: "bad" });
       if (path.startsWith("/v8/management/config") && (opts.method || "GET") === "GET") return resp(200, cfg, { ETag: weakEtag ? 'W/"e1"' : '"e1"' });
       if (opts.method === "PUT") {
         // The core compares If-Match strongly: W/"e1" does not match "e1".
@@ -40,18 +54,18 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
       }
       return resp(404, {});
     },
-    navigator: { userAgent: "TestAgent/1.0" },
+    navigator: { clipboard: { writeText: async value => copied.push(value) }, userAgent: "TestAgent/1.0" },
     crypto: { getRandomValues: a => a.fill(171) },
-    structuredClone, setTimeout: (f) => f(), setInterval: () => 0, confirm: () => true, console,
+    structuredClone, setTimeout: (f) => f(), setInterval: (fn, ms) => { handlers.tick = fn; handlers.delay = ms; }, confirm: () => accepted, console,
   };
-  return { env, ids, calls };
+  return { env, ids, calls, handlers, cfg, store, media, copied };
 }
 async function run(name, opts, check) {
-  const { env, ids, calls } = makeEnv(opts);
-  const fn = new Function(...Object.keys(env), js + "\n;return { addUser };");
+  const ctx = makeEnv(opts), { env } = ctx;
+  const fn = new Function(...Object.keys(env), js + "\n;return { addUser, refresh, invalid, stateOf, level, saveDefaults };");
   const api = fn(...Object.values(env));
   await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
-  try { await check({ ids, calls, api }); console.log("PASS", name); }
+  try { await check({ ...ctx, api }); console.log("PASS", name); }
   catch (e) { console.log("FAIL", name, "-", e.message); process.exitCode = 1; }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -137,7 +151,7 @@ await run("a fractional max running is refused before saving", { stored: MK }, a
 await run("weak ETag from Cloudflare still saves", { stored: MK, weakEtag: true }, async ({ ids, calls, api }) => {
   await api.addUser("erin");
   const put = calls.find(c => c.method === "PUT");
-  assert(put, "no PUT");
+  assert(put?.ifMatch === '"e1"', "weak or missing If-Match");
   assert(ids.out.text.includes("Added erin"), "person not added: " + ids.msg.textContent);
 });
 await run("conflict message survives the reload", { stored: MK, conflict: true }, async ({ ids, api }) => {
@@ -148,4 +162,114 @@ await run("name with a space gets a message", { stored: MK }, async ({ ids, call
   await api.addUser("John Doe");
   assert(ids.msg.className === "err" && ids.msg.textContent.includes("letters"), "message: " + ids.msg.textContent);
   assert(!calls.some(c => c.method === "PUT"), "should not save");
+});
+
+const flush = () => new Promise(r => setImmediate(r));
+const button = (ids, label) => ids.out.find(n => n.tagName === "button" && n.text === label);
+const byTag = (ids, tag) => ids.out.find(n => n.tagName === tag);
+const seriesUser = (name, multiplier) => ({
+  name, series_end_ms: 1700000000000, bucket_seconds: 600,
+  series: Array.from({ length: 30 }, (_, i) => ({ cost: i * multiplier / 10, requests: i * multiplier })),
+  spend_5h: 43.5 * multiplier, requests_5h: 435 * multiplier, limit_5h: 100,
+  spend_7d: 50 * multiplier, requests_7d: 500 * multiplier, limit_7d: 200
+});
+const team = [seriesUser("alice", 1), seriesUser("bob", 2)];
+const slider = ids => ids.out.find(n => n.type === "range");
+
+await run("admin chart sums the last four hours and inspects aligned intervals", { stored: MK, users: team }, async ({ ids }) => {
+  const s = slider(ids);
+  assert(s.max === 23 && s.ariaLabel.includes("4 hours"), "expected 24 intervals");
+  assert(byTag(ids, "polyline").points.split(" ").length === 24, "spend series length");
+  assert(ids.out.find(n => n.tagName === "rect").parent.children.length === 24, "request series length");
+  assert(s["aria-valuetext"].endsWith("$8.70, 87 requests"), "latest team sum");
+  s.value = "0"; s.oninput();
+  assert(s["aria-valuetext"].endsWith("$1.80, 18 requests"), "first four-hour bucket");
+  s.onpointerdown({ preventDefault() {}, clientX: 25 });
+  assert(s["aria-valuetext"].endsWith("$2.10, 21 requests"), "tap readout");
+  s.onpointermove({ clientX: 500 });
+  assert(s.value === 23, "right edge not clamped");
+  s.onblur();
+  assert(byTag(ids, "output").textContent === "Per 10 min", "readout did not reset");
+});
+
+await run("five-hour view and person selection survive a refresh", { stored: MK, users: team }, async ({ ids, api }) => {
+  button(ids, "5h").onclick();
+  assert(slider(ids).max === 29 && button(ids, "5h")["aria-pressed"] === "true", "five-hour range");
+  const picker = byTag(ids, "select");
+  picker.value = "bob"; picker.onchange();
+  assert(slider(ids)["aria-valuetext"].endsWith("$5.80, 58 requests"), "person totals");
+  assert(ids.out.find(n => n.className === "totals").text.includes("$87.00"), "wrong five-hour spend");
+  await api.refresh();
+  assert(byTag(ids, "select").value === "bob" && slider(ids).max === 29, "lost filters");
+  button(ids, "4h").onclick();
+  assert(slider(ids).max === 23, "range did not reset");
+});
+
+await run("empty history has an explicit message and finite coordinates", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {
+  assert(ids.out.text.includes("No requests in the last 4 hours"), "idle message missing");
+  assert(!/NaN|Infinity/.test(byTag(ids, "polyline").points), "invalid chart");
+});
+await run("empty team still has admin controls", { stored: MK, users: [] }, async ({ ids }) => {
+  assert(ids.out.text.includes("No usage history") && button(ids, "+ Add person"), "empty team");
+});
+await run("teammate chart uses only me, with no admin controls", {}, async ({ ids, calls }) => {
+  ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
+  assert(slider(ids)["aria-valuetext"].endsWith("$1.00, 1 request"), "personal history missing");
+  assert(!byTag(ids, "select") && !button(ids, "Defaults") && calls.length === 1, "unexpected admin access");
+  ids.signout.listeners.click();
+  assert(!ids.signin.hidden && !ids.out.text && ids.bar.hidden, "sign out");
+});
+await run("manual admin sign-in and copy commands after refresh", {}, async ({ ids, api, copied }) => {
+  ids.key.value = "test-admin"; ids.admin.checked = true; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
+  assert(ids.who.textContent === "Admin", "manual sign-in failed");
+  button(ids, "+ Add person").onclick();
+  await api.addUser("sam"); await api.refresh();
+  for (const title of ["Copy Mac or Linux command", "Copy Windows command"]) await ids.out.find(n => n.ariaLabel === title).onclick();
+  assert(copied[0].includes("FAIRSHARE_KEY=sk-team-") && copied[1].includes(" -Key sk-team-"), "copy after refresh");
+});
+await run("disable, enable and confirm removal", { stored: MK }, async ({ ids, cfg }) => {
+  await button(ids, "Disable").onclick();
+  assert(cfg.users[0].disabled && ids.out.text.includes("Disabled"), "disable failed");
+  await button(ids, "Enable").onclick();
+  assert(!cfg.users[0].disabled, "enable failed");
+  button(ids, "Remove").onclick(); await flush();
+  assert(cfg.users.length === 0, "remove failed");
+});
+await run("cancel removal", { stored: MK, accepted: false }, async ({ ids, calls }) => {
+  button(ids, "Remove").onclick(); await flush();
+  assert(!calls.some(c => c.method === "PUT"), "removed without confirmation");
+});
+await run("validate limits and save defaults", { stored: MK }, async ({ api, cfg, calls }) => {
+  for (const nums of [[-1,0,0,0], [0,-1,0,0], [0,0,-1,0], [0,0,0,-1], [0,0,0,1.5]]) await api.saveDefaults(...nums);
+  assert(!calls.some(c => c.method === "PUT"), "invalid defaults saved");
+  await api.saveDefaults("1.25", "10", "0", "5");
+  assert(cfg.limit_5h === 1.25 && cfg.limit_7d === 10 && cfg.max_concurrent === 0 && cfg.rpm === 5, "defaults not saved");
+});
+await run("limit thresholds and status priority", {}, async ({ api }) => {
+  assert(api.level(79.9) === "" && api.level(80) === "warn" && api.level(100) === "full", "thresholds");
+  const u = { spend_5h: 8, limit_5h: 10 };
+  assert(api.stateOf(u).text === "Near limit" && api.stateOf({ ...u, limit_5h: 0 }).text === "OK", "near limit");
+  u.blocked_until = new Date().toISOString();
+  assert(api.stateOf(u).text.startsWith("At limit until ") && api.stateOf({ ...u, disabled: true }).text === "Disabled", "blocked or disabled");
+});
+await run("panel theme and system changes", {}, async ({ env, store, handlers, media }) => {
+  const current = () => env.document.documentElement["data-theme"];
+  for (const theme of ["dark", "white", "auto"]) {
+    store["cli-proxy-theme"] = JSON.stringify({ state: { theme } });
+    handlers.storage({ key: "cli-proxy-theme" });
+    assert(current() === (theme === "dark" ? "dark" : "light"), "wrong theme " + theme);
+  }
+  media.matches = true; handlers.change();
+  assert(current() === "dark", "OS change ignored");
+});
+await run("minute refresh pauses while hidden, editing, focused or busy", { stored: MK }, async ({ ids, calls, handlers, env }) => {
+  const doc = env.document, edit = byTag(ids, "details"), before = calls.length;
+  assert(handlers.delay === 60000, "wrong refresh interval");
+  doc.hidden = true; handlers.tick(); doc.hidden = false;
+  doc.activeElement = { tagName: "INPUT" }; handlers.tick(); doc.activeElement = null;
+  edit.open = true; handlers.tick(); edit.open = false;
+  button(ids, "Defaults").onclick(); handlers.tick(); button(ids, "Defaults").onclick();
+  assert(calls.length === before, "refreshed while paused");
+  handlers.tick(); handlers.tick(); await flush();
+  assert(calls.length === before + 2, "expected one usage and config refresh");
 });

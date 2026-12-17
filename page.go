@@ -15,151 +15,227 @@ const usagePage = `<!doctype html>
 <title>Team usage</title>
 <style>
   :root {
-    --bg: #f5f6f8; --card: #ffffff; --text: #15181e; --muted: #5f6b7a; --line: #e3e6eb; --soft: #f0f2f5;
-    --accent: #2563eb; --accent-soft: #e8efff; --accent-text: #1d4ed8;
-    --ok: #22a352; --ok-soft: #e5f6eb; --ok-text: #11663a;
-    --warn: #f0a020; --warn-soft: #fdf1dc; --warn-text: #8a4d00;
-    --bad: #e5484d; --bad-soft: #fde7e8; --bad-text: #b0272c;
-    --off-soft: #edeff2; --off-text: #555f6d;
-    --radius: 14px; color-scheme: light;
+    color-scheme: light;
+    --bg: #fff; --text: #191b22; --muted: #636977; --line: #e3e5eb; --soft: #f6f7f9; --edge: #d5d8e0;
+    --ink: #514ad6; --volume: #8996bd; --ok: #18845e; --warn: #aa6605; --bad: #c23939;
   }
   :root[data-theme=dark] {
-    --bg: #0e1116; --card: #161a21; --text: #e6e9ee; --muted: #98a2b2; --line: #282e39; --soft: #1e232c;
-    --accent: #3b82f6; --accent-soft: #172447; --accent-text: #93b4ff;
-    --ok: #2fbf63; --ok-soft: #11291b; --ok-text: #74dc9a;
-    --warn: #f0a020; --warn-soft: #33250c; --warn-text: #f6c46a;
-    --bad: #f0575c; --bad-soft: #36151a; --bad-text: #ff9a9d;
-    --off-soft: #222832; --off-text: #a5aebb;
     color-scheme: dark;
+    --bg: #121316; --text: #eeeef1; --muted: #a2a6b2; --line: #2b2d34; --soft: #1b1c21; --edge: #393c46;
+    --ink: #a49aff; --volume: #7e8cba; --ok: #4ec69b; --warn: #ecb35c; --bad: #ff8080;
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }
-  [hidden] { display: none !important; }
-  header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 16px; }
-  h1 { font-size: 22px; line-height: 1.2; margin: 0; letter-spacing: -.01em; }
-  h2 { font-size: 16px; margin: 28px 0 10px; }
-  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .muted { color: var(--muted); } .small { font-size: 13px; }
-  .badge { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
-  button { font: inherit; font-size: 14px; font-weight: 500; min-height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line);
-    background: var(--card); color: var(--text); cursor: pointer; touch-action: manipulation; }
-  button:hover { background: var(--soft); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:hover { filter: brightness(1.07); background: var(--accent); }
-  button.danger { color: var(--bad-text); }
-  button.slim { min-height: 32px; padding: 0 12px; font-size: 13px; }
-  button:disabled { opacity: .55; cursor: default; }
-  input[type=text], input[type=password], input[type=number] { font: inherit; font-size: 16px; min-height: 42px; width: 100%; min-width: 0;
-    padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--text); }
-  input::placeholder { color: var(--muted); opacity: .8; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
-  #msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--soft); color: var(--muted); }
-  #msg:empty { display: none; }
-  #msg.err { background: var(--bad-soft); color: var(--bad-text); }
-  #msg.ok { background: var(--ok-soft); color: var(--ok-text); }
-
-  .signin { max-width: 520px; display: grid; gap: 12px; }
-  .row { display: flex; gap: 8px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .wrap { max-width: 1144px; margin: 0 auto; padding: 0 max(24px, env(safe-area-inset-right)) 44px max(24px, env(safe-area-inset-left)); }
+  [hidden], #msg:empty { display: none !important; }
+  .top, .toolbar, .row, .btns, .check, .heading, .controls, .status, .line, .ch { display: flex; align-items: center; gap: 8px; }
+  .top, .heading, .line, .ch { justify-content: space-between; }
+  .top { min-height: 64px; border-bottom: 1px solid var(--line); }
+  .brand { font-size: 16px; font-weight: 650; letter-spacing: -.035em; white-space: nowrap; }
+  .brand svg { color: var(--ink); }
+  #who { font-size: 13px; color: var(--muted); padding-left: 12px; margin-left: 4px; border-left: 1px solid var(--edge); }
+  .toolbar, .btns, .heading { flex-wrap: wrap; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: 25px; font-weight: 650; letter-spacing: -.04em; }
+  h2 { font-size: 18px; font-weight: 620; letter-spacing: -.025em; }
+  .heading, #out > h2 { margin: 26px 0 14px; }
+  .muted, .small, .hint, .count, .check, label { font-size: 13px; color: var(--muted); }
+  #updated { margin-right: 6px; }
+  button, select, summary { font: inherit; font-size: 13px; font-weight: 500; min-height: 34px; padding: 0 11px; border-radius: 6px;
+    border: 1px solid var(--edge); background: var(--bg); color: var(--text); cursor: pointer; touch-action: manipulation; }
+  select { max-width: min(40vw, 300px); }
+  button:hover, summary:hover, select:hover { background: var(--soft); }
+  button.primary { color: var(--bg); background: var(--text); border-color: var(--text); }
+  button.primary:hover { opacity: .88; }
+  button.danger { color: var(--bad); margin-left: auto; }
+  button.slim { min-height: 30px; padding: 0 9px; }
+  #signout, summary { border-color: transparent; }
+  input:not([type=checkbox]):not([type=range]) { font: inherit; font-size: 16px; min-height: 40px; width: 100%; min-width: 0;
+    padding: 0 10px; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg); color: var(--text); }
+  input::placeholder { color: var(--muted); }
+  :focus-visible, .charts:focus-within { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .card, .overview, .people, .form { border: 1px solid var(--line); border-radius: 10px; }
+  .card, .form { padding: 18px; }
+  #msg { margin: 12px 0; padding: 10px 12px; border-radius: 6px; background: var(--soft); }
+  #msg.err { color: var(--bad); }
+  #msg.ok { color: var(--ok); }
+  .signin { max-width: 420px; margin: 10vh auto 0; display: grid; gap: 16px; }
   .row input { flex: 1; }
-  .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
   .check input { width: 18px; height: 18px; margin: 0; }
 
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 18px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
-  .stat .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; }
-  .stat .k { font-size: 12.5px; color: var(--muted); }
-  .stat.bad .v { color: var(--bad-text); } .stat.warn .v { color: var(--warn-text); } .stat.live .v { color: var(--accent-text); }
+  .period { display: flex; border-radius: 7px; background: var(--soft); padding: 2px; }
+  .period button { min-height: 30px; color: var(--muted); background: transparent; border-color: transparent; }
+  .period button[aria-pressed=true] { background: var(--bg); border-color: var(--line); color: var(--text); box-shadow: 0 1px 2px #0000000a; }
+  .overview { display: grid; grid-template-columns: minmax(218px, 24%) 1fr; }
+  .totals { display: grid; align-content: space-between; gap: 16px; padding: 22px 24px; border-right: 1px solid var(--line); }
+  .total strong { display: inline-block; font-weight: 600; font-size: 25px; letter-spacing: -.035em; }
+  .total .bar { margin: 4px 0 6px; }
+  .running { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 13px; }
+  .running b { font-size: 16px; }
+  .running .status { margin-left: auto; }
+  .models { font-size: 12px; color: var(--muted); width: 100%; }
+  .charts { display: flex; flex-direction: column; justify-content: center; position: relative; min-width: 0; padding: 17px 22px 14px; font-size: 12px; color: var(--muted); }
+  .charts b { color: var(--text); font-weight: 550; font-size: 13px; }
+  .charts b::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; background: var(--ink); }
+  .charts .volume b::before { background: var(--volume); }
+  .charts output { color: var(--text); }
+  .plot { flex-grow: 2; height: 78px; position: relative; margin: 12px 0 16px 46px; }
+  .plot.volume { flex-grow: 1; height: 54px; margin-bottom: 6px; }
+  .tick { position: absolute; width: 100%; border-top: 1px dashed var(--line); }
+  .tick span { white-space: nowrap; position: absolute; right: calc(100% + 9px); transform: translateY(-55%); }
+  .plot svg { width: 100%; height: 100%; position: relative; display: block; color: var(--ink); }
+  .volume svg { color: var(--volume); }
+  .axis { display: flex; justify-content: space-between; margin-left: 46px; position: relative; height: 18px; }
+  .axis span:not(:first-child):not(:last-child) { position: absolute; transform: translateX(-50%); }
+  .axis span:last-child { margin-left: auto; }
+  .cursor { position: absolute; inset-block: 0; border-left: 1px solid currentColor; }
+  .inspect { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; touch-action: pan-y; }
+  .quiet { position: absolute; inset: 0; display: grid; place-items: center; }
 
-  .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start; }
-  .person { display: grid; gap: 12px; border-left: 4px solid var(--ok); }
-  .person.warn { border-left-color: var(--warn); } .person.bad { border-left-color: var(--bad); } .person.off { border-left-color: var(--line); }
-  .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .pname { font-weight: 650; font-size: 16.5px; overflow-wrap: anywhere; }
-  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
-  .pill.ok { background: var(--ok-soft); color: var(--ok-text); } .pill.warn { background: var(--warn-soft); color: var(--warn-text); }
-  .pill.bad { background: var(--bad-soft); color: var(--bad-text); } .pill.off { background: var(--off-soft); color: var(--off-text); }
-  .meter .mt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted); }
-  .meter .amt { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .meter .amt b { font-weight: 650; }
-  .bar { height: 8px; background: var(--soft); border-radius: 999px; overflow: hidden; margin-top: 6px; }
-  .bar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
-  .bar i.warn { background: var(--warn); } .bar i.full { background: var(--bad); }
-  .bar.none i { background: transparent; }
-  .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
-  .facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; }
-  details.edit { border-top: 1px solid var(--line); padding-top: 4px; }
-  details > summary { cursor: pointer; list-style: none; min-height: 36px; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--accent-text); }
-  details > summary::-webkit-details-marker { display: none; }
-  details > summary::after { content: "\25BE"; font-size: 12px; transition: transform .15s; }
-  details[open] > summary::after { transform: rotate(180deg); }
-  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
-  .fields label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
-  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
-  .btns .danger { margin-left: auto; }
-  .empty { text-align: center; color: var(--muted); padding: 28px 16px; }
+  .count { margin-left: 6px; font-weight: 500; }
+  .flags { display: flex; gap: 14px; margin: 0 auto 0 12px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .off { color: var(--muted); }
+  .status { gap: 6px; font-size: 12px; font-weight: 500; }
+  .status::before { content: ""; background: currentColor; width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .columns { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) .85fr .6fr 50px;
+    align-items: center; gap: 3%; padding: 13px 18px; }
+  .labels { color: var(--muted); background: var(--soft); font-size: 12px; font-weight: 500; padding-block: 9px; border-radius: 10px 10px 0 0; }
+  .person { position: relative; border-top: 1px solid var(--line); }
+  .person h3 { font-weight: 580; font-size: 14px; margin-bottom: 3px; }
+  .meter, .metric { font-size: 13px; text-align: right; }
+  .meter span, .metric span { color: var(--muted); }
+  .meter b { font-weight: 550; }
+  .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--ok); }
+  .bar i.warn { background: #db911b; } .bar i.full { background: var(--bad); }
+  .bar.none { visibility: hidden; }
+  .mobile { display: none; }
+  summary { list-style: none; display: inline-flex; align-items: center; gap: 9px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+  details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+  details.edit > summary { position: absolute; top: 16px; right: 10px; }
+  details.edit[open], .form { padding: 14px 18px 18px; background: var(--soft); }
+  details.edit[open] > summary { background: var(--soft); }
+  .person:last-child details.edit { border-radius: 0 0 10px 10px; }
+  .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .fields label { display: grid; gap: 4px; }
+  .form, .newkey { margin-bottom: 14px; }
+  .form h3, .newkey > p { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+  .form .row { max-width: 500px; }
+  .form .hint { margin: 8px 0; }
+  .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
+  .setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .setup .hint, .more { grid-column: 1/-1; }
+  .code { border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .ch { padding: 6px 8px 6px 12px; background: var(--soft); font-size: 13px; font-weight: 550; }
+  pre { margin: 0; padding: 12px; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  .more pre { margin-top: 6px; background: var(--soft); }
+  .more summary { padding-left: 0; color: var(--ink); }
 
-  .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; margin-top: 18px; }
-  .admin-grid h2 { margin-top: 0; }
-  .defaults { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .defaults label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
-  .hint { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
-
-  .newkey { margin-top: 14px; border: 1px solid var(--ok); background: var(--ok-soft); border-radius: 12px; padding: 12px; }
-  .newkey > p { margin: 0 0 10px; color: var(--ok-text); font-weight: 600; }
-  .setup { display: grid; gap: 10px; }
-  .code { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
-  .code .ch { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; background: var(--soft); font-size: 13px; font-weight: 600; }
-  .code pre { margin: 0; padding: 10px 12px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
-  details.more pre { margin: 6px 0 0; padding: 12px; border-radius: 10px; background: var(--soft); font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
-
-  @media (max-width: 560px) {
-    .wrap { padding-top: 14px; }
-    h1 { font-size: 20px; }
-    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .stat { padding: 10px 12px; } .stat .v { font-size: 19px; }
-    .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
-    .card { padding: 14px; }
-    .row { flex-wrap: wrap; } .row button { flex: 1 0 100%; }
-    .btns button { flex: 1 1 auto; } .btns .danger { margin-left: 0; }
+  @media (max-width: 880px) {
+    .columns { gap: 2%; padding-inline: 12px; }
+    .totals { padding: 18px; }
+    .charts { padding-inline: 14px; }
+    .wrap { padding-inline: 16px; }
+    .axis span:nth-child(even):not(:last-child) { display: none; }
+  }
+  @media (max-width: 740px) {
+    .top { flex-wrap: wrap; padding: 10px 0; gap: 0; }
+    .overview, .setup { grid-template-columns: minmax(0, 1fr); }
+    .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px; border: 0; border-bottom: 1px solid var(--line); }
+    .total strong { font-size: 21px; }
+    .running { grid-column: 1/-1; border: 0; padding: 0; }
+    .charts { padding-block: 12px; }
+    .plot { margin-left: 46px; height: 65px; }
+    .plot.volume { height: 43px; }
+    .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .labels, .bar.none { display: none; }
+    .person:first-of-type { border: 0; }
+    .columns:not(.labels) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px; gap: 10px 16px; }
+    .identity { grid-column: 1/-1; padding-right: 58px; }
+    .identity h3 { font-size: 15px; }
+    .mobile { display: block; font-size: 12px; }
+    .meter, .metric { text-align: left; align-self: start; }
+    .calls { display: none; }
+    .meter .mobile:last-child { margin-top: 5px; }
+    .metric:not(.calls) { grid-column: 1/-1; display: flex; gap: 4px; font-size: 12px; }
+    .metric .models { width: auto; margin-left: auto; }
+    .flags { order: 3; width: 100%; margin: 0; }
+    .heading { margin: 20px 0 10px; }
+    .heading h1 { font-size: 22px; }
+    button, select, summary, button.slim { min-height: 38px; }
+    .period button { min-height: 34px; }
+    .card, details.edit[open], .form { padding: 12px; }
+  }
+  @media (max-width: 540px) {
+    .top { row-gap: 6px; }
+    .toolbar { width: 100%; gap: 4px; }
+    #updated { margin-right: auto; }
+    .filters:has(select) { width: 100%; justify-content: space-between; }
+    select { max-width: 60%; }
+    .axis, .charts { font-size: 11px; }
+    .brand { margin-block: 4px; }
+  }
+  @media (max-width: 365px) {
+    .wrap { padding-inline: 10px; }
+    .btns { gap: 6px; }
+    button, select { padding-inline: 8px; }
+    .meter, .muted, .hint { font-size: 12px; }
+    .charts { padding-inline: 10px; }
+    .form .row { flex-wrap: wrap; }
+    .form .row input { flex-basis: 100%; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
+<main class="wrap">
 <header class="top">
-  <h1>Team usage</h1>
-  <span id="who" class="badge" hidden></span>
+  <div class="row">
+    <div class="brand row">
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true">
+        <path d="M1 4a2 2 0 0 1 2-2h16v5H1zm0 5h13v5H1zm0 7h8v5H3a2 2 0 0 1-2-2z"/>
+      </svg>Fair Share
+    </div>
+    <span id="who" hidden></span>
+  </div>
   <div id="bar" class="toolbar" hidden>
-    <span id="updated" class="muted small"></span>
-    <button id="refresh" class="slim" type="button">Refresh</button>
+    <span id="updated" class="muted"></span>
+    <button id="refresh" class="slim row" type="button">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14 6A6 6 0 1 0 13.5 11M14 2v4h-4"/>
+      </svg>Refresh
+    </button>
     <button id="signout" class="slim" type="button">Sign out</button>
   </div>
 </header>
 <form id="signin" class="card signin">
-  <div class="row">
-    <input id="key" type="password" placeholder="Your API key" autocomplete="off" required>
-    <button class="primary">Show</button>
-  </div>
+  <h1>View usage</h1>
+  <input id="key" type="password" aria-label="API or management key" placeholder="Your API key" autocomplete="off" required>
   <label class="check"><input id="admin" type="checkbox"> Admin (management key)</label>
+  <button class="primary">Sign in</button>
 </form>
-<p id="msg" class="muted"></p>
+<p id="msg" role="status" class="muted"></p>
 <div id="out"></div>
-</div>
+</main>
+
 <script>
 "use strict";
 const CFG = "/v8/management/config/plugins/configs/fairshare";
+let selected = "", hours = 4;
 let key = "", admin = false, cfg = null, etag = "", busy = false;
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) e.append(k); return e; };
-const msg = (t, cls = "muted") => { $("#msg").textContent = t; $("#msg").className = cls; };
+const msg = (t, cls = "muted") => {
+  $("#msg").textContent = t; $("#msg").className = cls;
+  if (cls === "err") $("#msg").scrollIntoView({ block: "nearest" });
+};
 const api = (path, opts = {}) => fetch(path, { ...opts, cache: "no-store", headers: { Authorization: "Bearer " + key, ...(opts.headers || {}) } });
 const usd = v => "$" + (Math.round(v * 100) / 100).toFixed(2);
 const usdLimit = v => Number.isInteger(v) ? "$" + v : usd(v);
-const hhmm = d => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const hhmm = d => d.toTimeString().slice(0, 5);
 
 // Match the Management Center's theme ("auto", "dark" or "white"/"light" in
 // cli-proxy-theme), and follow it when it changes in the panel.
@@ -181,15 +257,17 @@ try {
 
 $("#signin").addEventListener("submit", e => {
   e.preventDefault();
+  if (busy) return;
   key = $("#key").value.trim(); admin = $("#admin").checked; $("#key").value = "";
   load(true);
 });
-$("#refresh").addEventListener("click", () => refresh());
-$("#signout").addEventListener("click", () => {
-  key = ""; admin = false; cfg = null;
+$("#refresh").addEventListener("click", () => { if (!busy) return refresh(); });
+function signOut() {
+  key = ""; admin = false; cfg = null; selected = ""; hours = 4;
   $("#out").replaceChildren(); $("#bar").hidden = true; $("#who").hidden = true; $("#signin").hidden = false;
   msg("");
-});
+}
+$("#signout").addEventListener("click", signOut);
 
 // The management key may already be in this origin's localStorage under
 // cli-proxy-auth, so the owner does not have to paste it. One try per load.
@@ -232,8 +310,8 @@ if (fromApp) {
 setInterval(() => {
   if (!key || busy || document.hidden) return;
   const a = document.activeElement;
-  if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
-  if (document.querySelector("#out details.edit[open]")) return;
+  if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
+  if (document.querySelector("#out details.edit[open], #out .form:not([hidden])")) return;
   refresh();
 }, 60000);
 
@@ -244,16 +322,19 @@ function signedIn(label) {
 }
 
 async function load(first) {
+  const requestKey = key;
   busy = true;
   try {
     if (first) msg("Loading...");
     if (!admin) {
       const r = await api("me");
+      if (requestKey !== key) return;
       if (!r.ok) {
-        $("#out").replaceChildren(); $("#signin").hidden = false; $("#bar").hidden = true;
+        signOut();
         return msg("That key was not accepted.", "err");
       }
       const me = await r.json();
+      if (requestKey !== key) return;
       render([me]);
       $("#out").append(el("h2", {}, "Set up your coding agents"),
         el("div", { className: "card" }, setupBlock(location.origin, key, "")));
@@ -261,34 +342,195 @@ async function load(first) {
       return msg("");
     }
     const r = await api("/v0/management/fairshare/usage");
+    if (requestKey !== key) return;
     if (!r.ok) {
-      $("#out").replaceChildren(); $("#signin").hidden = false; $("#bar").hidden = true;
+      signOut();
       return msg("That management key was not accepted. After 5 wrong tries the management API locks for 30 minutes.", "err");
     }
     const data = await r.json();
+    if (requestKey !== key) return;
     const c = await api(CFG);
-    if (!c.ok) return msg("Could not read the plugin config: HTTP " + c.status, "err");
+    if (!c.ok) {
+      if (first) signOut();
+      return msg("Could not read the plugin config. HTTP " + c.status, "err");
+    }
+    const config = await c.json();
+    if (requestKey !== key) return;
     // Cloudflare and some other proxies turn the ETag into a weak one (W/"...")
     // when they compress the response. The core compares If-Match strongly.
     etag = (c.headers.get("ETag") || "").replace(/^W\//, "");
-    cfg = await c.json();
+    cfg = config;
     if (!Array.isArray(cfg.users)) cfg.users = [];
     render(data.users);
     signedIn("Admin");
     msg("");
+    return true;
+  } catch (e) {
+    if (first) signOut();
+    msg("Could not load usage. Check the connection and try again.", "err");
   } finally { busy = false; }
 }
 
 const pct = (spend, limit) => limit > 0 ? spend / limit * 100 : 0;
 const level = p => p >= 100 ? "full" : p >= 80 ? "warn" : "";
 
-function meter(label, spend, limit) {
+function progress(spend, limit) {
   const p = pct(spend, limit);
   const fill = el("i", { className: level(p) });
-  fill.style.width = (limit > 0 ? Math.max(spend > 0 ? 2 : 0, Math.min(100, p)) : 0) + "%";
-  const amt = el("span", { className: "amt" }, el("b", {}, usd(spend)), limit > 0 ? " of " + usdLimit(limit) : " \u00b7 no limit");
-  return el("div", { className: "meter" }, el("div", { className: "mt" }, el("span", {}, label), amt),
-    el("div", { className: "bar" + (limit > 0 ? "" : " none") }, fill));
+  fill.style.width = Math.min(100, p) + "%";
+  return el("div", { className: "bar" + (limit ? "" : " none") }, fill);
+}
+
+const count = v => (v || 0).toLocaleString();
+const cap = v => v ? " of " + usdLimit(v) : " · no limit";
+const running = u => count(u.running) + (u.max_concurrent ? " of " + u.max_concurrent : "");
+function userStatus(u) {
+  const s = stateOf(u);
+  return el("span", { className: "status " + s.cls }, s.text);
+}
+
+function totals(users, personal) {
+  const sum = f => users.reduce((a, u) => a + (u[f] || 0), 0);
+  const person = personal && users[0];
+  function total(label, field) {
+    const spend = sum("spend_" + field), limit = person && person["limit_" + field];
+    const box = el("div", { className: "total" }, el("div", { className: "muted" }, label), el("strong", {}, usd(spend)));
+    if (person) box.append(el("span", { className: "small" }, cap(limit)), progress(spend, limit));
+    const n = sum("requests_" + field);
+    box.append(el("div", { className: "muted" }, count(n) + (n === 1 ? " request" : " requests")));
+    return box;
+  }
+  const live = el("div", { className: "running" }, el("b", {}, person ? running(person) : count(sum("running"))), "running now");
+  if (person) {
+    live.append(userStatus(person));
+    if (person.rpm) live.append(el("div", { className: "models" }, "Max " + person.rpm + " per minute"));
+    if (person.models?.length) live.append(el("div", { className: "models" }, "Models: " + person.models.join(", ")));
+  }
+  return el("div", { className: "totals" }, total("Last 5 hours", "5h"), total("Last 7 days", "7d"), live);
+}
+
+// Every report in a response uses the same ten-minute intervals, oldest first.
+function combine(users, hours) {
+  const size = hours * 3600 / users[0].bucket_seconds;
+  const bins = users[0].series.slice(-size).map(() => ({ cost: 0, requests: 0 }));
+  for (const u of users) {
+    u.series.slice(-size).forEach((b, i) => {
+      bins[i].cost += b.cost;
+      bins[i].requests += b.requests;
+    });
+  }
+  return bins;
+}
+
+function svg(tag, attrs) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  return node;
+}
+
+const dollars = v => v > 0 && v < .01 ? "<$0.01" : usd(v);
+function plot(values, cost) {
+  const cls = cost ? "" : " volume";
+  const box = el("div", { className: "plot" + cls });
+  const peak = Math.max(...values);
+  const unit = Math.pow(10, Math.floor(Math.log10(peak || 1)));
+  const max = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(n => n * unit).find(n => n >= peak && (cost || Number.isInteger(n)));
+  for (const fraction of cost ? [0, .5, 1] : [0, 1]) {
+    const amount = max * fraction;
+    const value = amount > 0 && amount < .001 ? amount.toExponential(0)
+      : amount.toLocaleString("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+    const tick = el("div", { className: "tick" }, el("span", {}, (cost ? "$" : "") + value));
+    tick.style.bottom = fraction * 100 + "%";
+    box.append(tick);
+  }
+  const width = values.length * 10;
+  const chart = svg("svg", { viewBox: "0 0 " + width + " 100", preserveAspectRatio: "none", role: "img",
+    "aria-label": (cost ? "Spend" : "Requests") + " per 10 minutes. Peak " + (cost ? dollars(peak) : count(peak)) + "." });
+  const heights = values.map(v => v / max * 100);
+  if (cost) {
+    const points = heights.map((h, i) => (i * 10 + 5) + "," + (100 - h)).join(" ");
+    chart.append(svg("polygon", { points: "5,100 " + points + " " + (width - 5) + ",100", fill: "currentColor", opacity: .09 }),
+      svg("polyline", { points, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+  } else {
+    heights.forEach((h, i) => chart.append(svg("rect", { x: i * 10 + 1.5, y: 100 - h, width: 7, height: h, rx: .7, fill: "currentColor" })));
+  }
+  const cursor = el("div", { className: "cursor", hidden: true });
+  box.append(chart, cursor);
+  return { box, cursor };
+}
+
+function charts(users, hours) {
+  if (!users[0]?.series?.length) return el("div", { className: "empty" }, "No usage history yet.");
+  const bins = combine(users, hours);
+  const step = users[0].bucket_seconds * 1000;
+  const start = users[0].series_end_ms - bins.length * step;
+  const time = i => hhmm(new Date(start + i * step));
+  const spend = plot(bins.map(b => b.cost), true);
+  const requests = plot(bins.map(b => b.requests), false);
+  const costLabel = el("output"), requestLabel = el("output");
+  const axis = el("div", { className: "axis" });
+  for (let i = 0; i <= hours; i++) {
+    const label = el("span", {}, i === hours ? "Now" : time(i * bins.length / hours));
+    label.style.left = i / hours * 100 + "%";
+    axis.append(label);
+  }
+  const inspect = el("input", { type: "range", className: "inspect", min: 0, max: bins.length - 1, value: bins.length - 1,
+    ariaLabel: "Usage per 10 minutes over the last " + hours + " hours" });
+  function read(i) {
+    const b = bins[i], when = time(i) + " to " + time(i + 1);
+    const n = count(b.requests) + (b.requests === 1 ? " request" : " requests");
+    for (const { cursor } of [spend, requests]) {
+      cursor.hidden = false;
+      cursor.style.left = (i + .5) / bins.length * 100 + "%";
+    }
+    inspect.value = i;
+    inspect.setAttribute("aria-valuetext", when + ", " + dollars(b.cost) + ", " + n);
+    costLabel.textContent = when + " · " + dollars(b.cost);
+    requestLabel.textContent = n;
+  }
+  function reset() {
+    spend.cursor.hidden = requests.cursor.hidden = true;
+    costLabel.textContent = requestLabel.textContent = "Per 10 min";
+  }
+  function point(e) {
+    const rect = spend.box.getBoundingClientRect();
+    const index = Math.floor((e.clientX - rect.left) / rect.width * bins.length);
+    read(Math.max(0, Math.min(bins.length - 1, index)));
+  }
+  inspect.onfocus = inspect.oninput = () => read(Number(inspect.value));
+  inspect.onblur = reset;
+  inspect.onpointerdown = e => { e.preventDefault(); point(e); };
+  inspect.onpointermove = point;
+  inspect.onpointerleave = e => { if (e.pointerType === "mouse" && document.activeElement !== inspect) reset(); };
+  read(bins.length - 1);
+  reset();
+  if (!bins.some(b => b.requests)) spend.box.append(el("span", { className: "quiet" }, "No requests in the last " + hours + " hours"));
+  return el("div", { className: "charts" },
+    el("div", { className: "line" }, el("b", {}, "Spend"), costLabel), spend.box,
+    el("div", { className: "line volume" }, el("b", {}, "Requests"), requestLabel), requests.box, axis, inspect);
+}
+
+function overview(users) {
+  const panel = el("section", { className: "overview" });
+  const filters = el("div", { className: "controls filters" });
+  if (admin) {
+    if (!users.some(u => u.name === selected)) selected = "";
+    const picker = el("select", { ariaLabel: "Show usage for" }, el("option", { value: "" }, "Whole team"),
+      ...users.map(u => el("option", { value: u.name }, u.name)));
+    picker.value = selected;
+    picker.onchange = () => { selected = picker.value; draw(); };
+    filters.append(picker);
+  }
+  const buttons = [4, 5].map(h => el("button", { type: "button", ariaLabel: "Last " + h + " hours",
+    onclick: () => { hours = h; draw(); } }, h + "h"));
+  filters.append(el("div", { className: "period" }, ...buttons));
+  function draw() {
+    buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(hours === i + 4)));
+    const view = selected ? users.filter(u => u.name === selected) : users;
+    panel.replaceChildren(totals(view, !admin || !!selected), charts(view, hours));
+  }
+  draw();
+  return el("section", {}, el("div", { className: "heading" }, el("h1", {}, admin ? "Team usage" : "Your usage"), filters), panel);
 }
 
 // ok, warn (80% or more of a limit), bad (at a limit) or off (disabled).
@@ -308,25 +550,23 @@ function numInput(value, placeholder) {
   return i;
 }
 const field = (label, input) => el("label", {}, label, input);
-const dflt = v => v > 0 ? "default " + v : "default: none";
+const dflt = v => v > 0 ? "Default " + v : "No limit";
 
-function personCard(u) {
-  const s = stateOf(u);
-  const card = el("article", { className: "card person " + s.cls },
-    el("div", { className: "phead" }, el("div", { className: "pname" }, u.name), el("span", { className: "pill " + s.cls }, s.text)),
-    meter("Last 5 hours", u.spend_5h, u.limit_5h),
-    meter("Last 7 days", u.spend_7d, u.limit_7d));
-  const facts = el("div", { className: "facts" },
-    el("span", {}, el("b", {}, String(u.requests_5h || 0)), " requests in 5h"),
-    el("span", {}, el("b", {}, String(u.requests_7d || 0)), " in 7d"));
-  const running = el("span", {}, el("b", {}, String(u.running || 0)), " running" + (u.max_concurrent ? " of " + u.max_concurrent : ""));
-  if (u.running > 0) running.prepend(el("i", { className: "dot" }));
-  facts.append(running);
-  if (u.rpm) facts.append(el("span", {}, "max ", el("b", {}, String(u.rpm)), " per minute"));
-  if (u.models && u.models.length) facts.append(el("span", {}, "models: " + u.models.join(", ")));
-  card.append(facts);
-  if (admin) card.append(editPanel(u));
-  return card;
+function personRow(u) {
+  const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u));
+  if (u.models?.length) identity.append(el("div", { className: "models" }, "Models: " + u.models.join(", ")));
+  function meter(label, spend, limit, requests) {
+    return el("div", { className: "meter" }, el("span", { className: "mobile" }, label),
+      el("b", {}, usd(spend)), el("span", {}, cap(limit)), progress(spend, limit),
+      el("span", { className: "mobile" }, count(requests) + (requests === 1 ? " request" : " requests")));
+  }
+  const calls = el("div", { className: "metric calls" },
+    count(u.requests_5h), el("span", {}, " / "), count(u.requests_7d));
+  const live = el("div", { className: "metric" }, el("span", { className: "mobile" }, "Running "), running(u));
+  if (u.rpm) live.append(el("div", { className: "models" }, "Max " + u.rpm + "/min"));
+  return el("article", { className: "person" },
+    el("div", { className: "columns" }, identity, meter("Last 5 hours", u.spend_5h, u.limit_5h, u.requests_5h),
+      meter("Last 7 days", u.spend_7d, u.limit_7d, u.requests_7d), calls, live), editPanel(u));
 }
 
 function editPanel(u) {
@@ -344,33 +584,27 @@ function editPanel(u) {
     onclick: () => edit(u.name, c => { if (c.disabled) delete c.disabled; else c.disabled = true; }) });
   const remove = el("button", { type: "button", className: "danger", textContent: "Remove",
     onclick: () => { if (confirm("Remove " + u.name + "? Their key stops working.")) removeUser(u.name); } });
-  return el("details", { className: "edit" }, el("summary", {}, "Limits and actions"),
+  return el("details", { className: "edit" }, el("summary", { ariaLabel: "Edit limits and actions for " + u.name }, "Edit"),
     el("div", { className: "fields" }, field("5h limit ($)", l5), field("7d limit ($)", l7), field("Max running", mc), field("Per minute", rpm)),
     el("div", { className: "btns" }, save, toggle, remove));
 }
 
-function summary(users) {
-  const sum = f => users.reduce((a, u) => a + (u[f] || 0), 0);
-  const atLimit = users.filter(u => u.blocked_until && !u.disabled).length;
-  const near = users.filter(u => stateOf(u).cls === "warn").length;
-  const live = sum("running");
-  const tile = (v, k, cls) => el("div", { className: "stat " + (cls || "") }, el("div", { className: "v" }, v), el("div", { className: "k" }, k));
-  return el("div", { className: "stats" },
-    tile(String(users.length), users.length === 1 ? "person" : "people"),
-    tile(usd(sum("spend_5h")), "spent, last 5 hours"),
-    tile(usd(sum("spend_7d")), "spent, last 7 days"),
-    tile(String(atLimit), "at a limit" + (near ? ", " + near + " near" : ""), atLimit ? "bad" : near ? "warn" : ""),
-    tile(String(live), "running now", live ? "live" : ""));
-}
-
 function render(users) {
   const out = $("#out");
-  out.replaceChildren();
-  if (admin) out.append(summary(users));
-  const people = el("div", { className: "people" }, ...users.map(personCard));
-  if (!users.length) people.append(el("div", { className: "card empty" }, "No one yet. Add a person below."));
-  out.append(people);
-  if (admin) out.append(adminForms());
+  out.replaceChildren(overview(users));
+  if (!admin) return;
+  const flags = el("div", { className: "flags" });
+  const at = users.filter(u => !u.disabled && u.blocked_until).length;
+  const near = users.filter(u => stateOf(u).cls === "warn").length;
+  if (at) flags.append(el("span", { className: "status bad" }, at + " at limit"));
+  if (near) flags.append(el("span", { className: "status warn" }, near + " near limit"));
+  const controls = el("div", { className: "btns" });
+  out.append(el("div", { className: "heading" }, el("h2", {}, "People", el("span", { className: "count" }, count(users.length))), flags, controls),
+    adminForms(controls), el("div", { id: "newkey" }));
+  if (!users.length) return out.append(el("div", { className: "empty" }, "Add a person to create their first key."));
+  const labels = el("div", { className: "columns labels" }, "Person", ...["Last 5 hours", "Last 7 days", "Requests 5h / 7d", "Running"].map(
+    label => el("span", { className: "metric" }, label)));
+  out.append(el("div", { className: "people" }, labels, ...users.map(personRow)));
 }
 
 function setNum(obj, field, value) {
@@ -389,26 +623,47 @@ function invalid(l5, l7, running, perMinute) {
   return "";
 }
 
-function adminForms() {
-  const name = el("input", { type: "text", placeholder: "Name, for example alice", required: true, autocapitalize: "off", spellcheck: false });
+function adminForms(controls) {
+  const name = el("input", { type: "text", ariaLabel: "Name", placeholder: "Name, for example alice", required: true, autocapitalize: "off", spellcheck: false });
   const add = el("form", { onsubmit: e => { e.preventDefault(); addUser(name.value.trim()); } },
     el("div", { className: "row" }, name, el("button", { className: "primary" }, "Add person")),
     el("p", { className: "hint" }, "This makes a key for them and shows the setup commands to send."));
   const d5 = numInput(cfg.limit_5h, "0"), d7 = numInput(cfg.limit_7d, "0"), dc = numInput(cfg.max_concurrent, "0"), dr = numInput(cfg.rpm, "0");
   const defaults = el("form", { onsubmit: e => { e.preventDefault(); saveDefaults(d5.value, d7.value, dc.value, dr.value); } },
-    el("div", { className: "defaults" }, field("5h limit ($)", d5), field("7d limit ($)", d7), field("Max running", dc), field("Per minute", dr)),
+    el("div", { className: "fields" }, field("5h limit ($)", d5), field("7d limit ($)", d7), field("Max running", dc), field("Per minute", dr)),
     el("p", { className: "hint" }, "0 means no limit. A person's own limits override these."),
     el("div", { className: "btns" }, el("button", { className: "primary" }, "Save defaults")));
-  return el("div", { className: "admin-grid" },
-    el("section", { className: "card" }, el("h2", {}, "Add a person"), add, el("div", { id: "newkey" })),
-    el("section", { className: "card" }, el("h2", {}, "Defaults for everyone"), defaults));
+  const forms = el("div");
+  function action(title, button, form, primary) {
+    const panel = el("section", { className: "form", hidden: true }, el("h3", {}, title), form);
+    const trigger = el("button", { type: "button", className: primary ? "primary" : "", textContent: button,
+      ariaExpanded: "false", onclick: () => {
+        panel.hidden = !panel.hidden;
+        trigger.ariaExpanded = String(!panel.hidden);
+        if (!panel.hidden && primary) name.focus();
+      } });
+    controls.append(trigger);
+    forms.append(panel);
+  }
+  action("Defaults for everyone", "Defaults", defaults, false);
+  action("Add a person", "+ Add person", add, true);
+  return forms;
 }
 
 async function put(next) {
-  const r = await api(CFG, { method: "PUT", headers: { "Content-Type": "application/json", ...(etag ? { "If-Match": etag } : {}) }, body: JSON.stringify(next) });
-  if (r.status === 412 || r.status === 409) { await load(); msg("The config changed somewhere else. Reloaded; try again.", "err"); return false; }
-  if (!r.ok) { msg("Save failed: HTTP " + r.status + " " + (await r.text()).slice(0, 300), "err"); return false; }
-  return true;
+  if (busy) return false;
+  busy = true;
+  try {
+    const r = await api(CFG, { method: "PUT", headers: { "Content-Type": "application/json", ...(etag ? { "If-Match": etag } : {}) }, body: JSON.stringify(next) });
+    if (r.status === 412 || r.status === 409) { await load(); msg("The config changed somewhere else. Try again with the latest settings.", "err"); return false; }
+    if (!r.ok) { msg("Save failed: HTTP " + r.status + " " + (await r.text()).slice(0, 300), "err"); return false; }
+    // Give the core's config file watcher time to reload the plugin.
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    return key && await refresh();
+  } catch (e) {
+    msg("Could not confirm the save. Refresh and check your changes.", "err");
+    return false;
+  } finally { busy = false; }
 }
 
 async function edit(name, change) {
@@ -416,13 +671,13 @@ async function edit(name, change) {
   const u = next.users.find(x => x.name === name);
   if (!u) return msg(name + " is not in the config.", "err");
   change(u);
-  if (await put(next)) { await waitReload(); msg("Saved " + name + ".", "ok"); }
+  if (await put(next)) msg("Saved " + name + ".", "ok");
 }
 
 async function removeUser(name) {
   const next = structuredClone(cfg);
   next.users = next.users.filter(x => x.name !== name);
-  if (await put(next)) { await waitReload(); msg(name + " removed.", "ok"); }
+  if (await put(next)) msg(name + " removed.", "ok");
 }
 
 async function saveDefaults(l5, l7, mc, rpm) {
@@ -430,7 +685,7 @@ async function saveDefaults(l5, l7, mc, rpm) {
   if (err) return msg(err, "err");
   const next = structuredClone(cfg);
   setNum(next, "limit_5h", l5); setNum(next, "limit_7d", l7); setNum(next, "max_concurrent", mc); setNum(next, "rpm", rpm);
-  if (await put(next)) { await waitReload(); msg("Defaults saved.", "ok"); }
+  if (await put(next)) msg("Defaults saved.", "ok");
 }
 
 async function addUser(name) {
@@ -441,11 +696,10 @@ async function addUser(name) {
   const next = structuredClone(cfg);
   next.users.push({ name, key: newKey });
   if (!(await put(next))) return;
-  await waitReload();
   // Inside the app the page runs on 127.0.0.1, which teammates cannot reach.
   const base = (typeof cfg.public_url === "string" && /^https?:\/\//.test(cfg.public_url.trim()))
     ? cfg.public_url.trim().replace(/\/+$/, "") : location.origin;
-  $("#newkey").replaceChildren(el("div", { className: "newkey" },
+  $("#newkey").replaceChildren(el("div", { className: "card newkey" },
     el("p", {}, "Added " + name + ". Send them this. The key is shown only here."),
     setupBlock(base, newKey, typeof cfg.agy_model === "string" ? cfg.agy_model : "")));
   msg("");
@@ -495,18 +749,13 @@ function setupBlock(base, k, agyModel) {
       el("div", { className: "btns" }, copyButton("Copy all", text, "Copy all")), el("pre", {}, text)));
 }
 
-// The core reloads plugin config from its config file watcher, usually within a second.
-async function waitReload() {
-  await new Promise(r => setTimeout(r, 1500));
-  await refresh();
-}
-
 // Reloads without losing a new person's key that is on screen. It moves the
 // old box over, not a copy, so its copy buttons keep working.
 async function refresh() {
   const keep = $("#newkey");
-  await load();
+  const loaded = await load();
   if (keep && $("#newkey")) $("#newkey").replaceWith(keep);
+  return loaded;
 }
 </script>
 </body>

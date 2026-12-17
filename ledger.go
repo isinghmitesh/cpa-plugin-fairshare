@@ -157,6 +157,34 @@ func (l *ledger) spend(name string, window time.Duration, now time.Time) (cost f
 	return cost, requests
 }
 
+const bucketWidth = 10 * time.Minute
+
+type bucket struct {
+	Cost     float64 `json:"cost"`
+	Requests int     `json:"requests"`
+}
+
+// series covers the same rolling interval as spend: (now-5h, now].
+// All users share one end time, so clients can add buckets by index.
+func (l *ledger) series(name string, now time.Time) []bucket {
+	bins := make([]bucket, window5h/bucketWidth)
+	evs := l.events[name]
+	end := now.UnixMilli()
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := evs[i]
+		if e.T <= end-window5h.Milliseconds() {
+			break
+		}
+		if e.T > end {
+			continue
+		}
+		b := &bins[len(bins)-1-int((end-e.T)/bucketWidth.Milliseconds())]
+		b.Cost += e.Cost
+		b.Requests++
+	}
+	return bins
+}
+
 // freesUpAt is when enough old usage leaves the window for spend to drop
 // below limit.
 func (l *ledger) freesUpAt(name string, window time.Duration, limit float64, now time.Time) time.Time {

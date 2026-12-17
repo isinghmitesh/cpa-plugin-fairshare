@@ -292,3 +292,64 @@ func TestGeminiCountTokensNeverBlocked(t *testing.T) {
 		t.Fatalf("expected the generate call to be refused: %v", r)
 	}
 }
+
+func TestSeriesBoundaries(t *testing.T) {
+	now := time.UnixMilli(1700000250000)
+	e := func(age time.Duration, cost float64) event {
+		return event{T: now.Add(-age).UnixMilli(), User: "alice", Cost: cost}
+	}
+	l := ledger{events: map[string][]event{"alice": {
+		e(window5h, 99), e(window5h-time.Millisecond, 1),
+		e(4*time.Hour, 2), e(4*time.Hour-time.Millisecond, 3),
+		e(bucketWidth, 4), e(bucketWidth-time.Millisecond, 0.001),
+		e(0, 0), e(-time.Millisecond, 99),
+	}}}
+	bins := l.series("alice", now)
+	if len(bins) != 30 {
+		t.Fatalf("got %d buckets", len(bins))
+	}
+	want := map[int]bucket{0: {1, 1}, 5: {2, 1}, 6: {3, 1}, 28: {4, 1}, 29: {0.001, 2}}
+	for i, b := range bins {
+		if b != want[i] {
+			t.Errorf("bucket %d: got %+v, want %+v", i, b, want[i])
+		}
+	}
+	for i, b := range l.series("bob", now) {
+		if b != (bucket{}) {
+			t.Errorf("unexpected usage for bob in bucket %d", i)
+		}
+	}
+}
+
+func TestSeriesReports(t *testing.T) {
+	setup(t, "")
+	usage(t, "fairshare:alice", "a", "claude-sonnet-5-5", 100_000, 0)
+	usage(t, "fairshare:bob", "b", "claude-sonnet-5-5", 200_000, 0)
+	get := func(path string, dst any) string {
+		t.Helper()
+		r := call(t, "management.handle", map[string]any{"Path": path, "Method": "GET",
+			"Headers": map[string][]string{"Authorization": {"Bearer " + aliceKey}}})
+		raw, err := base64.StdEncoding.DecodeString(r["Body"].(string))
+		if err != nil || json.Unmarshal(raw, dst) != nil {
+			t.Fatalf("bad report: %s", raw)
+		}
+		return string(raw)
+	}
+	var me report
+	raw := get("/v0/resource/plugins/fairshare/me", &me)
+	if strings.Contains(raw, "bob") || me.Name != "alice" || me.SeriesEnd == 0 || me.BucketSeconds != 600 || len(me.Series) != 30 || me.Series[29] != (bucket{0.2, 1}) {
+		t.Fatalf("unexpected personal series: %s", raw)
+	}
+	var team struct {
+		Users []report `json:"users"`
+	}
+	get("/v0/management/fairshare/usage", &team)
+	if len(team.Users) != 2 || team.Users[0].SeriesEnd != team.Users[1].SeriesEnd {
+		t.Fatalf("expected two aligned reports: %+v", team)
+	}
+	for _, u := range team.Users {
+		if len(u.Series) != 30 || u.Series[29] != (bucket{u.Spend5h, u.Requests5h}) || u.Spend5h != map[string]float64{"alice": 0.2, "bob": 0.4}[u.Name] {
+			t.Errorf("incorrect series for %s: %+v", u.Name, u)
+		}
+	}
+}

@@ -55,11 +55,13 @@ To remove Fair Share, turn it off in the Management Center or set `plugins.confi
 Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for example `https://proxy.example.com/v0/resource/plugins/fairshare/usage`. The Management Center lists it under Plugins as "Team usage", and so does the EasyCLIProxyAPI app.
 
 - **Teammates** paste their own key and see their usage against their limits, plus their setup command.
-- **Admins** tick "Admin" and paste the management key. They can add a person, which generates a key and shows the setup commands to send them. Under "Limits and actions" on a person's card they can set that person's 5-hour and 7-day dollar limits, max running requests and requests per minute, and disable or remove them. They can also set the defaults for everyone.
+- **Admins** tick "Admin" and paste the management key. They can add a person, which generates a key and shows the setup commands to send them. Under "Edit" beside a person's name they can set that person's 5-hour and 7-day dollar limits, max running requests and requests per minute, and disable or remove them. They can also set the defaults for everyone.
 
 Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key.
 
-The page has one card per person. A card's bars and edge are green below 80% of a limit, amber from 80%, and red at the limit. Admins also see totals at the top. The layout works on phones down to 320px wide. The page refreshes every minute unless someone is typing or has a card's settings open. It follows the Management Center's light or dark theme, or the system's.
+The charts show spend and completed requests per 10 minutes for the last 4 hours. Choose "5h" to see the entire rolling 5-hour limit window. Hover, tap or use the arrow keys on the chart to inspect an interval. Admins can switch "Whole team" to a name to see that person's totals and charts.
+
+Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input.
 
 Set `public_url` to the address teammates use to reach the proxy. The setup commands for a new person use it. Without it they use the address the page was opened on, which may be `http://127.0.0.1:8317`.
 
@@ -144,6 +146,8 @@ Keys must be at least 20 characters and unique. `data_file` takes an absolute pa
 | `/v0/resource/plugins/fairshare/setup.sh` | none, it holds no secrets | The Mac and Linux agent installer, with `public_url` and the `agy` models filled in |
 | `/v0/resource/plugins/fairshare/setup.ps1` | none, it holds no secrets | The same installer for Windows PowerShell |
 | `/v0/management/fairshare/usage` | management key | Everyone's usage as JSON |
+
+Both usage endpoints include a `series` array in each person's report. It has 30 buckets, oldest first. Each bucket contains `cost` in US dollars before rounding to cents and `requests` as a count. The last bucket ends at `series_end_ms` in Unix milliseconds. Each bucket spans `bucket_seconds` (600 seconds), excludes its start and includes its end. Reports in one admin response share the same end time.
 
 ## How it works
 
