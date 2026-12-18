@@ -57,7 +57,7 @@ Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for 
 - **Teammates** paste their own key and see their usage against their limits, plus their setup command.
 - **Admins** tick "Admin" and paste the management key. They can add a person, which generates a key and shows the setup commands to send them. Under "Edit" beside a person's name they can set that person's 5-hour and 7-day dollar limits, max running requests and requests per minute, and disable or remove them. They can also set the defaults for everyone.
 
-Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key.
+Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key. The panel shows plugin pages in a frame and floats its own buttons over the frame's top corners. Inside a frame, the page leaves 80px at the top for those buttons.
 
 The page opens with a running total of spend over the last 24 hours. A steeper line means faster spending. Admins see a chart for each person on the same dollar scale. Hover, tap or use the arrow keys to see how much that person spent in one local hour. The first hour starts at the 24-hour cutoff. The last ends at "now".
 

@@ -17,7 +17,7 @@ class Node_ {
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {} }) {
+function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
@@ -28,7 +28,7 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
   const history = { as_of_ms: 1700000250000, costs_15m: [...Array(96).fill(0), 1], series_end_ms: 1700000400000, bucket_seconds: 600,
     series: Array.from({ length: 31 }, (_, i) => ({ cost: i === 30 ? 1 : 0, requests: i === 30 ? 1 : 0 })) };
   const env = {
-    window: { addEventListener: (event, fn) => { handlers[event] = fn; } },
+    window: Object.assign({ addEventListener: (event, fn) => { handlers[event] = fn; } }, framed ? { top: {} } : {}),
     matchMedia: () => media,
     document: {
       documentElement: new Node_("html"),
@@ -410,6 +410,12 @@ await run("model prices show each source after the people list", { stored: MK, p
   const kids = ids.out.children, heading = kids.findIndex(n => n.text.startsWith("Model prices"));
   assert(heading > kids.findIndex(n => n.className === "people") && heading === kids.length - 1, "prices not after the people list");
   assert(ids.out.find(n => n.text === "No price found").className === "warn", "fallback not flagged");
+});
+await run("a page inside the Management Center leaves room for its floating buttons", { stored: MK, framed: true }, async ({ env }) => {
+  assert(env.document.documentElement["data-embedded"] === "", "framed page not marked");
+});
+await run("a page opened on its own keeps its normal top", { stored: MK }, async ({ env }) => {
+  assert(!("data-embedded" in env.document.documentElement), "unframed page marked as embedded");
 });
 await run("model prices start closed and flag problems in the summary", { stored: MK, prices: priceData() }, async ({ ids }) => {
   const box = ids.out.find(n => n.tagName === "details" && n.className === "pricebox");

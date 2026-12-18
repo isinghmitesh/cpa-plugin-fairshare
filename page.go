@@ -29,6 +29,8 @@ const usagePage = `<!doctype html>
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
     font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .wrap { max-width: 1144px; margin: 0 auto; padding: 0 max(24px, env(safe-area-inset-right)) 44px max(24px, env(safe-area-inset-left)); }
+  /* The Management Center's floating buttons reach 76px down from the top of the frame. */
+  [data-embedded] .wrap { padding-top: 80px; }
   [hidden], #msg:empty { display: none !important; }
   .top, .toolbar, .row, .btns, .check, .heading, .controls, .status, .line, .ch { display: flex; align-items: center; gap: 8px; }
   .top, .heading, .line, .ch { justify-content: space-between; }
@@ -329,6 +331,10 @@ function applyTheme() {
   } catch (e) {}
 }
 applyTheme();
+
+// The web Management Center shows plugin pages in a frame and floats its own
+// buttons over the frame's top corners, so a framed page leaves room for them.
+try { if (window.self !== window.top) document.documentElement.setAttribute("data-embedded", ""); } catch (e) {}
 try {
   window.addEventListener("storage", e => { if (e.key === "cli-proxy-theme") applyTheme(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
