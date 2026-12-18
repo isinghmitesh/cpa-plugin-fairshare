@@ -25,7 +25,7 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
   const store = stored === undefined ? {} : { "cli-proxy-auth": stored };
   const handlers = {}, copied = [];
   const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
-  const history = { series_end_ms: 1700000400000, bucket_seconds: 600,
+  const history = { as_of_ms: 1700000250000, costs_15m: [...Array(96).fill(0), 1], series_end_ms: 1700000400000, bucket_seconds: 600,
     series: Array.from({ length: 31 }, (_, i) => ({ cost: i === 30 ? 1 : 0, requests: i === 30 ? 1 : 0 })) };
   const env = {
     window: { addEventListener: (event, fn) => { handlers[event] = fn; } },
@@ -168,7 +168,7 @@ const flush = () => new Promise(r => setImmediate(r));
 const button = (ids, label) => ids.out.find(n => n.tagName === "button" && n.text === label);
 const byTag = (ids, tag) => ids.out.find(n => n.tagName === tag);
 const seriesUser = (name, multiplier) => ({
-  name, series_end_ms: 1700000400000, bucket_seconds: 600,
+  name, as_of_ms: 1700000250000, costs_15m: Array(97).fill(multiplier), series_end_ms: 1700000400000, bucket_seconds: 600,
   series: Array.from({ length: 31 }, (_, i) => ({ cost: i * multiplier / 10, requests: i * multiplier })),
   spend_5h: 43.5 * multiplier, requests_5h: 435 * multiplier, limit_5h: 100,
   spend_7d: 50 * multiplier, requests_7d: 500 * multiplier, limit_7d: 200
@@ -176,7 +176,74 @@ const seriesUser = (name, multiplier) => ({
 const team = [seriesUser("alice", 1), seriesUser("bob", 2)];
 const slider = ids => ids.out.find(n => n.type === "range");
 
+const day = node => node.find(n => n.className === "day");
+const line = node => day(node).find(n => n.tagName === "polyline").points.split(" ");
+const hours = node => day(node).find(n => n.type === "range");
+const people = ids => ids.out.find(n => n.className === "people").children.slice(1);
+
+await run("daily totals share a dollar scale and stay visible when filtering", { stored: MK, users: team }, async ({ ids }) => {
+  const [alice, bob] = people(ids);
+  assert(button(ids, "24h")["aria-pressed"] === "true" && day(ids.out).text.includes("$291.00"), "default team total");
+  assert(line(alice)[0] === "0,100" && line(alice).at(-1) === "100,50" && line(bob).at(-1) === "100,0", "independent scales");
+  assert(day(alice).text.includes("$97.00") && day(bob).text.includes("$194.00"), "daily totals");
+  const picker = byTag(ids, "select");
+  picker.value = "bob"; picker.onchange();
+  assert(day(ids.out).text.includes("$194.00") && people(ids).length === 2, "filter affected the people list");
+});
+
+await run("local hours support hover, tap, arrows and partial hours", { stored: MK, users: team }, async ({ ids }) => {
+  const alice = people(ids)[0], s = hours(alice), tip = day(alice).find(n => n.tagName === "output");
+  const now = new Date(team[0].as_of_ms), hour = now.getHours();
+  const clock = h => String((h + 24) % 24).padStart(2, "0") + ":00";
+  const current = Math.ceil(now.getMinutes() / 15);
+  assert(s.max === 24 && s.ariaLabel.includes("alice") && tip.hidden, "initial state");
+  const trace = s.parent;
+  trace.onpointermove({ clientX: 250 });
+  assert(!tip.hidden && tip.text === clock(hour) + " to now · $" + current + ".00", "latest: " + tip.text);
+  trace.onpointerleave({ pointerType: "mouse" });
+  assert(tip.hidden, "tooltip stayed open");
+  trace.onpointerdown({ clientX: 130, preventDefault() {} });
+  assert(tip.text === clock(hour - 12) + " to " + clock(hour - 11) + " · $4.00", "tap: " + tip.text);
+  s.value = "23"; s.oninput();
+  assert(s["aria-valuetext"] === clock(hour - 1) + " to " + clock(hour) + ", $4.00", "keyboard: " + s["aria-valuetext"]);
+  s.value = "0"; s.oninput();
+  assert(tip.text === now.toTimeString().slice(0, 5) + " to " + clock(hour + 1) + " · $" + (5 - current) + ".00", "oldest: " + tip.text);
+  s.onblur();
+  assert(tip.hidden, "blur");
+  const labels = day(ids.out).find(n => n.className === "axis").children;
+  assert(labels.length >= 5 && labels.slice(0, -1).every(n => n.text.endsWith(":00")), "axis missed whole hours");
+});
+
+const onHour = new Date(1700002800000);
+onHour.setMinutes(0);
+await run("a day ending on the hour has 24 intervals and no empty lead", { stored: MK,
+  users: [{ ...team[0], as_of_ms: onHour.getTime(), costs_15m: [0, ...Array(96).fill(.001)] }] }, async ({ ids }) => {
+  const s = slider(ids);
+  assert(s.max === 23 && s["aria-valuetext"].endsWith("to now, <$0.01"), "boundary hour");
+  assert(line(ids.out).length === 25 && day(ids.out).text.includes("$0.10"), "lost sub-cent spend");
+});
+
+await run("the autumn clock change keeps both hours", { stored: MK, users: [
+  { ...team[0], as_of_ms: new Date(2024, 10, 3, 3).getTime(), costs_15m: [0, ...Array(96).fill(1)] }
+] }, async ({ ids }) => {
+  const s = slider(ids);
+  assert(s.max === 23 && day(ids.out).text.includes("$96.00"), "lost an elapsed hour");
+  s.value = "21"; s.oninput();
+  const when = s["aria-valuetext"];
+  assert(when.endsWith("$4.00"), "combined two hours");
+  if (new Date(Date.UTC(2024, 10, 3, 5)).getTimezoneOffset() === 240 && new Date(Date.UTC(2024, 10, 3, 6)).getTimezoneOffset() === 300) {
+    assert(when === "01:00 GMT-0400 to 01:00 GMT-0500, $4.00", "ambiguous repeated hour: " + when);
+  }
+});
+
+await run("empty day draws a flat line", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {
+  for (const node of [ids.out, people(ids)[0]]) {
+    assert(line(node).every(p => p.endsWith(",100")) && hours(node)["aria-valuetext"].endsWith("$0.00"), "invalid zero history");
+  }
+});
+
 await run("admin chart sums the last four hours and inspects aligned intervals", { stored: MK, users: team }, async ({ ids }) => {
+  button(ids, "4h").onclick();
   const s = slider(ids);
   assert(s.max === 24 && s.ariaLabel.includes("4 hours"), "expected 25 intervals, the newest still filling");
   assert(byTag(ids, "polyline").points.split(" ").length === 25, "spend series length");
@@ -213,6 +280,7 @@ await run("five-hour view and person selection survive a refresh", { stored: MK,
 });
 
 await run("empty history has an explicit message and finite coordinates", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {
+  button(ids, "4h").onclick();
   assert(ids.out.text.includes("No requests in the last 4 hours"), "idle message missing");
   assert(!/NaN|Infinity/.test(byTag(ids, "polyline").points), "invalid chart");
 });
@@ -221,6 +289,8 @@ await run("empty team still has admin controls", { stored: MK, users: [] }, asyn
 });
 await run("teammate chart uses only me, with no admin controls", {}, async ({ ids, calls }) => {
   ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
+  assert(slider(ids).ariaLabel.startsWith("zoe, hourly") && slider(ids)["aria-valuetext"].endsWith("to now, $1.00"), "personal day missing");
+  button(ids, "4h").onclick();
   assert(slider(ids)["aria-valuetext"].endsWith("$1.00, 1 request"), "personal history missing");
   assert(!byTag(ids, "select") && !button(ids, "Defaults") && calls.length === 1, "unexpected admin access");
   ids.signout.listeners.click();

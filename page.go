@@ -94,13 +94,40 @@ const usagePage = `<!doctype html>
   .inspect { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; touch-action: pan-y; }
   .quiet { position: absolute; inset: 0; display: grid; place-items: center; }
 
+  .day { position: relative; min-width: 0; font-size: 12px; color: var(--muted); }
+  .day .line { margin-bottom: 8px; }
+  .day strong { font-weight: 600; font-size: 14px; color: var(--text); }
+  .trace { cursor: crosshair; touch-action: pan-y; position: relative; height: 48px; border-bottom: 1px solid var(--line); }
+  .trace .inspect { pointer-events: none; }
+  .trace::after { content: ""; position: absolute; inset: 0 -5px; }
+  .trace svg { position: relative; display: block; width: 100%; height: 100%; color: var(--ink); overflow: visible; }
+  .trace:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
+  .hour { position: absolute; inset-block: 0; background: var(--ink); opacity: .16; border-inline: 1px solid var(--ink); min-width: 1px; }
+  .day output { font-size: 12px; font-weight: 550; color: var(--ink); }
+  .day output:not([hidden]) + b { display: none; }
+  @media (min-width: 741px) {
+    .person .day output { position: absolute; z-index: 1; bottom: calc(100% + 3px); transform: translateX(-50%); padding: 4px 9px;
+      white-space: nowrap; background: var(--text); color: var(--bg); border-radius: 5px; pointer-events: none; }
+  }
+  .overview .day { align-self: center; padding: 20px 24px; }
+  .overview .trace { height: 144px; margin: 18px 0 0 46px; }
+  .overview .day .axis { margin-top: 6px; }
+  .overview .day b { color: var(--text); font-weight: 550; font-size: 13px; }
+  .person .day { --gap: 12px; --amount: 64px; display: flex; gap: var(--gap); align-items: center; }
+  .person .trace { flex: 1; }
+  .person .day strong { font-size: 13px; font-weight: 550; display: block; text-align: right; }
+  .person .day .line { flex: 0 0 var(--amount); justify-content: flex-end; order: 1; margin: 0; }
+  .person .day .axis, .person .day b { display: none; }
+  .labels .line { font-size: 12px; }
+  .labels .line span { font-weight: 400; }
+
   .count { margin-left: 6px; font-weight: 500; }
   .flags { display: flex; gap: 14px; margin: 0 auto 0 12px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .off { color: var(--muted); }
   .status { gap: 6px; font-size: 12px; font-weight: 500; }
   .status::before { content: ""; background: currentColor; width: 6px; height: 6px; border-radius: 50%; flex: none; }
-  .columns { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) .85fr .6fr 50px;
-    align-items: center; gap: 3%; padding: 13px 18px; }
+  .columns { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2.1fr) repeat(2, minmax(0, 1fr)) .85fr .6fr 50px;
+    align-items: center; gap: 2.2%; padding: 14px 18px; }
   .labels { color: var(--muted); background: var(--soft); font-size: 12px; font-weight: 500; padding-block: 9px; border-radius: 10px 10px 0 0; }
   .person { position: relative; border-top: 1px solid var(--line); }
   .person h3 { font-weight: 580; font-size: 14px; margin-bottom: 3px; }
@@ -116,7 +143,7 @@ const usagePage = `<!doctype html>
   summary::-webkit-details-marker { display: none; }
   summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
   details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
-  details.edit > summary { position: absolute; top: 16px; right: 10px; }
+  details.edit > summary { position: absolute; top: 21px; right: 10px; }
   details.edit[open], .form { padding: 14px 18px 18px; background: var(--soft); }
   details.edit[open] > summary { background: var(--soft); }
   .person:last-child details.edit { border-radius: 0 0 10px 10px; }
@@ -135,14 +162,28 @@ const usagePage = `<!doctype html>
   .more pre { margin-top: 6px; background: var(--soft); }
   .more summary { padding-left: 0; color: var(--ink); }
 
+  @media (max-width: 1000px) {
+    .columns { gap: 1.6%; padding-inline: 12px; }
+    .person .day { --gap: 6px; }
+    .labels .line span { display: none; }
+  }
   @media (max-width: 880px) {
-    .columns { gap: 2%; padding-inline: 12px; }
     .totals { padding: 18px; }
     .charts { padding-inline: 14px; }
     .wrap { padding-inline: 16px; }
     .axis span:nth-child(even):not(:last-child) { display: none; }
   }
   @media (max-width: 740px) {
+    .overview .day { padding: 14px; }
+    .overview .trace { height: 100px; }
+    .overview .tick { font-size: 11px; }
+    .person .day { grid-column: 1/-1; display: block; }
+    .person .day .line { justify-content: space-between; margin: 0 0 6px; }
+    .person .day .axis { display: flex; margin: 5px 0 0; }
+    .person .day b { display: block; font-weight: 400; }
+    .person .trace { height: 55px; }
+    .day .axis { font-size: 11px; }
+    details.edit > summary { top: 14px; }
     .top { flex-wrap: wrap; padding: 10px 0; gap: 0; }
     .overview, .setup { grid-template-columns: minmax(0, 1fr); }
     .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px; border: 0; border-bottom: 1px solid var(--line); }
@@ -175,13 +216,17 @@ const usagePage = `<!doctype html>
     .toolbar { width: 100%; gap: 4px; }
     #updated { margin-right: auto; }
     .filters:has(select) { width: 100%; justify-content: space-between; }
-    select { max-width: 60%; }
+    select { max-width: calc(100% - 155px); }
     .axis, .charts { font-size: 11px; }
     .brand { margin-block: 4px; }
   }
   @media (max-width: 365px) {
     .wrap { padding-inline: 10px; }
     .btns { gap: 6px; }
+    .period button { padding-inline: 8px; }
+    .overview .day { padding: 12px; }
+    .total strong { font-size: 19px; }
+    .total .small { font-size: 12px; }
     button, select { padding-inline: 8px; }
     .meter, .muted, .hint { font-size: 12px; }
     .charts { padding-inline: 10px; }
@@ -224,7 +269,7 @@ const usagePage = `<!doctype html>
 <script>
 "use strict";
 const CFG = "/v8/management/config/plugins/configs/fairshare";
-let selected = "", hours = 4;
+let selected = "", hours = 24;
 let key = "", admin = false, cfg = null, etag = "", busy = false;
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) e.append(k); return e; };
@@ -263,7 +308,7 @@ $("#signin").addEventListener("submit", e => {
 });
 $("#refresh").addEventListener("click", () => { if (!busy) return refresh(); });
 function signOut() {
-  key = ""; admin = false; cfg = null; selected = ""; hours = 4;
+  key = ""; admin = false; cfg = null; selected = ""; hours = 24;
   $("#out").replaceChildren(); $("#bar").hidden = true; $("#who").hidden = true; $("#signin").hidden = false;
   msg("");
 }
@@ -431,16 +476,21 @@ function svg(tag, attrs) {
 }
 
 const dollars = v => v > 0 && v < .01 ? "<$0.01" : usd(v);
+function chartMax(peak, cost) {
+  const unit = Math.pow(10, Math.floor(Math.log10(peak || 1)));
+  return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(n => n * unit).find(n => n >= peak && (cost || Number.isInteger(n)));
+}
+function tickValue(amount) {
+  return amount > 0 && amount < .001 ? amount.toExponential(0)
+    : amount.toLocaleString("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+}
 function plot(values, cost) {
   const cls = cost ? "" : " volume";
   const box = el("div", { className: "plot" + cls });
   const peak = Math.max(...values);
-  const unit = Math.pow(10, Math.floor(Math.log10(peak || 1)));
-  const max = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(n => n * unit).find(n => n >= peak && (cost || Number.isInteger(n)));
+  const max = chartMax(peak, cost);
   for (const fraction of cost ? [0, .5, 1] : [0, 1]) {
-    const amount = max * fraction;
-    const value = amount > 0 && amount < .001 ? amount.toExponential(0)
-      : amount.toLocaleString("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+    const value = tickValue(max * fraction);
     const tick = el("div", { className: "tick" }, el("span", {}, (cost ? "$" : "") + value));
     tick.style.bottom = fraction * 100 + "%";
     box.append(tick);
@@ -517,6 +567,95 @@ function charts(users, hours) {
     el("div", { className: "line volume" }, el("b", {}, "Requests"), requestLabel), requests.box, axis, inspect);
 }
 
+// Quarter hours end on the UTC grid. Split at local clock hours, using
+// elapsed time for widths so both partial hours and DST changes fit.
+function hourly(users) {
+  const now = users[0].as_of_ms, start = now - 86400000, quarter = 900000;
+  const bins = [];
+  let from = start, cost = 0, total = 0;
+  const end = Math.ceil(now / quarter) * quarter;
+  const n = users[0].costs_15m.length;
+  for (let i = 0; i < n; i++) {
+    const to = Math.min(end - (n - 1 - i) * quarter, now);
+    if (to <= start) continue;
+    for (const u of users) cost += u.costs_15m[i];
+    if (to !== now && new Date(to).getMinutes() !== 0) continue;
+    total += cost;
+    bins.push({ from, to, cost, total });
+    from = to;
+    cost = 0;
+  }
+  return bins;
+}
+
+function dayChart(bins, name, sharedMax) {
+  const total = bins.at(-1).total, max = sharedMax || chartMax(total, true);
+  const x = t => (t - bins[0].from) / 86400000 * 100;
+  const trace = el("div", { className: "trace" });
+  const times = el("div", { className: "axis" });
+  const chart = svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
+  if (!sharedMax) {
+    for (const f of [0, .5, 1]) {
+      const tick = el("div", { className: "tick" }, el("span", {}, "$" + tickValue(max * f)));
+      tick.style.bottom = f * 100 + "%";
+      trace.append(tick);
+    }
+  }
+  for (const b of bins) {
+    const t = new Date(b.from);
+    if (t.getHours() % 4 || t.getMinutes() || x(b.from) < 5 || x(b.from) > 85) continue;
+    const label = el("span", {}, hhmm(t));
+    label.style.left = x(b.from) + "%";
+    times.append(label);
+  }
+  times.append(el("span", {}, "Now"));
+  const points = "0,100 " + bins.map(b => x(b.to) + "," + (100 - b.total / max * 100)).join(" ");
+  chart.append(svg("polygon", { points: points + " 100,100", fill: "currentColor", opacity: .07 }),
+    svg("polyline", { points, fill: "none", stroke: "currentColor", "stroke-width": 2,
+      "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+  const band = el("div", { className: "hour", hidden: true });
+  const tip = el("output", { hidden: true });
+  const last = bins.length - 1;
+  const inspect = el("input", { type: "range", className: "inspect", min: 0, max: last, value: last,
+    ariaLabel: name + ", hourly spend over the last 24 hours, total " + dollars(total) });
+  function read(i) {
+    const b = bins[i], left = x(b.from), right = x(b.to);
+    const from = new Date(b.from), to = new Date(b.to);
+    // At the autumn clock change an hour can start and end at 01:00.
+    const repeated = from.getTimezoneOffset() < to.getTimezoneOffset();
+    const time = d => hhmm(d) + (repeated ? " " + d.toTimeString().slice(9, 17) : "");
+    const when = time(from) + " to " + (i === last ? "now" : time(to));
+    band.hidden = tip.hidden = false;
+    band.style.left = left + "%";
+    band.style.width = right - left + "%";
+    if (sharedMax) tip.style.left = "calc((100% - var(--amount) - var(--gap)) * " + (left + right) / 200 + ")";
+    tip.textContent = when + " · " + dollars(b.cost);
+    inspect.value = i;
+    inspect.setAttribute("aria-valuetext", when + ", " + dollars(b.cost));
+  }
+  function reset() { band.hidden = tip.hidden = true; }
+  function point(e) {
+    const rect = trace.getBoundingClientRect();
+    const position = (e.clientX - rect.left) / rect.width * 100;
+    const i = bins.findIndex(b => position <= x(b.to));
+    const index = i < 0 ? last : i;
+    if (tip.hidden || index !== Number(inspect.value)) read(index);
+  }
+  // Native range thumbs reserve space on both ends and use equal widths.
+  // Handle pointers on the plot so taps match even a partial hour.
+  inspect.oninput = inspect.onfocus = () => read(Number(inspect.value));
+  inspect.onblur = reset;
+  trace.onpointerdown = e => { e.preventDefault(); inspect.focus({ preventScroll: true }); point(e); };
+  trace.onpointermove = point;
+  trace.onpointerleave = e => { if (e.pointerType === "mouse" && document.activeElement !== inspect) reset(); };
+  read(last);
+  reset();
+  trace.append(chart, band, inspect);
+  return el("div", { className: "day" },
+    el("div", { className: "line" }, tip, el("b", {}, sharedMax ? "Last 24 hours" : "Running total · last 24 hours"), el("strong", {}, dollars(total))),
+    trace, times);
+}
+
 function overview(users) {
   const panel = el("section", { className: "overview" });
   const filters = el("div", { className: "controls filters" });
@@ -528,13 +667,17 @@ function overview(users) {
     picker.onchange = () => { selected = picker.value; draw(); };
     filters.append(picker);
   }
-  const buttons = [4, 5].map(h => el("button", { type: "button", ariaLabel: "Last " + h + " hours",
+  const periods = [4, 5, 24];
+  const buttons = periods.map(h => el("button", { type: "button", ariaLabel: "Last " + h + " hours",
     onclick: () => { hours = h; draw(); } }, h + "h"));
   filters.append(el("div", { className: "period" }, ...buttons));
   function draw() {
-    buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(hours === i + 4)));
+    buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(hours === periods[i])));
     const view = selected ? users.filter(u => u.name === selected) : users;
-    panel.replaceChildren(totals(view, !admin || !!selected), charts(view, hours));
+    const graph = hours === 24 && view.length
+      ? dayChart(hourly(view), selected || (admin ? "Whole team" : view[0].name))
+      : charts(view, hours);
+    panel.replaceChildren(totals(view, !admin || !!selected), graph);
   }
   draw();
   return el("section", {}, el("div", { className: "heading" }, el("h1", {}, admin ? "Team usage" : "Your usage"), filters), panel);
@@ -559,7 +702,7 @@ function numInput(value, placeholder) {
 const field = (label, input) => el("label", {}, label, input);
 const dflt = v => v > 0 ? "Default " + v : "No limit";
 
-function personRow(u) {
+function personRow(u, bins, max) {
   const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u));
   if (u.models?.length) identity.append(el("div", { className: "models" }, "Models: " + u.models.join(", ")));
   function meter(label, spend, limit, requests) {
@@ -572,7 +715,8 @@ function personRow(u) {
   const live = el("div", { className: "metric" }, el("span", { className: "mobile" }, "Running "), running(u));
   if (u.rpm) live.append(el("div", { className: "models" }, "Max " + u.rpm + "/min"));
   return el("article", { className: "person" },
-    el("div", { className: "columns" }, identity, meter("Last 5 hours", u.spend_5h, u.limit_5h, u.requests_5h),
+    el("div", { className: "columns" }, identity, dayChart(bins, u.name, max),
+      meter("Last 5 hours", u.spend_5h, u.limit_5h, u.requests_5h),
       meter("Last 7 days", u.spend_7d, u.limit_7d, u.requests_7d), calls, live), editPanel(u));
 }
 
@@ -609,9 +753,12 @@ function render(users) {
   out.append(el("div", { className: "heading" }, el("h2", {}, "People", el("span", { className: "count" }, count(users.length))), flags, controls),
     adminForms(controls), el("div", { id: "newkey" }));
   if (!users.length) return out.append(el("div", { className: "empty" }, "Add a person to create their first key."));
-  const labels = el("div", { className: "columns labels" }, "Person", ...["Last 5 hours", "Last 7 days", "Requests 5h / 7d", "Running"].map(
+  const days = users.map(u => hourly([u]));
+  const max = Math.max(...days.map(bins => bins.at(-1).total)) || 1;
+  const scale = el("div", { className: "line" }, "Last 24 hours", el("span", {}, "$0 to " + dollars(max)));
+  const labels = el("div", { className: "columns labels" }, "Person", scale, ...["Last 5 hours", "Last 7 days", "Requests 5h / 7d", "Running"].map(
     label => el("span", { className: "metric" }, label)));
-  out.append(el("div", { className: "people" }, labels, ...users.map(personRow)));
+  out.append(el("div", { className: "people" }, labels, ...users.map((u, i) => personRow(u, days[i], max))));
 }
 
 function setNum(obj, field, value) {

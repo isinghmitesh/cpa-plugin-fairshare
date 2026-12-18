@@ -460,22 +460,24 @@ func firstNonEmpty(vs ...string) string {
 // ---------- usage reports ----------
 
 type report struct {
-	SeriesEnd     int64    `json:"series_end_ms"`
-	BucketSeconds int      `json:"bucket_seconds"`
-	Series        []bucket `json:"series"`
-	Name          string   `json:"name"`
-	Disabled      bool     `json:"disabled,omitempty"`
-	Spend5h       float64  `json:"spend_5h"`
-	Limit5h       float64  `json:"limit_5h"`
-	Spend7d       float64  `json:"spend_7d"`
-	Limit7d       float64  `json:"limit_7d"`
-	Requests5h    int      `json:"requests_5h"`
-	Requests7d    int      `json:"requests_7d"`
-	Running       int      `json:"running"`
-	MaxConcurrent int      `json:"max_concurrent"`
-	RPM           int      `json:"rpm"`
-	Models        []string `json:"models,omitempty"`
-	Blocked       string   `json:"blocked_until,omitempty"`
+	AsOfMS        int64     `json:"as_of_ms"`
+	Costs15m      []float64 `json:"costs_15m"`
+	SeriesEnd     int64     `json:"series_end_ms"`
+	BucketSeconds int       `json:"bucket_seconds"`
+	Series        []bucket  `json:"series"`
+	Name          string    `json:"name"`
+	Disabled      bool      `json:"disabled,omitempty"`
+	Spend5h       float64   `json:"spend_5h"`
+	Limit5h       float64   `json:"limit_5h"`
+	Spend7d       float64   `json:"spend_7d"`
+	Limit7d       float64   `json:"limit_7d"`
+	Requests5h    int       `json:"requests_5h"`
+	Requests7d    int       `json:"requests_7d"`
+	Running       int       `json:"running"`
+	MaxConcurrent int       `json:"max_concurrent"`
+	RPM           int       `json:"rpm"`
+	Models        []string  `json:"models,omitempty"`
+	Blocked       string    `json:"blocked_until,omitempty"`
 }
 
 // reportFor needs st locked.
@@ -483,6 +485,8 @@ func reportFor(u *user, now time.Time) report {
 	r := report{Name: u.Name, Disabled: u.Disabled, Limit5h: u.Limit5h, Limit7d: u.Limit7d,
 		MaxConcurrent: u.MaxConcurrent, RPM: u.RPM, Models: u.Models}
 	if st.led != nil {
+		r.AsOfMS = now.UnixMilli()
+		r.Costs15m = st.led.costs15m(u.Name, now)
 		r.SeriesEnd = seriesEnd(now)
 		r.BucketSeconds = int(bucketWidth / time.Second)
 		r.Series = st.led.series(u.Name, now)

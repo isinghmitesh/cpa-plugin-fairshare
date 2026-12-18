@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	window5h = 5 * time.Hour
-	window7d = 7 * 24 * time.Hour
-	keepFor  = window7d
+	window5h  = 5 * time.Hour
+	window24h = 24 * time.Hour
+	window7d  = 7 * 24 * time.Hour
+	keepFor   = window7d
 )
 
 // event is one finished model call by a team member. Cost is US dollars.
@@ -193,6 +194,27 @@ func (l *ledger) series(name string, now time.Time) []bucket {
 		b.Requests++
 	}
 	return bins
+}
+
+// costs15m splits the last day at quarter hours so browsers can group
+// costs by local hour even at UTC+5:45. Like series, each bucket excludes
+// its start and includes its end. The first and last share one quarter.
+func (l *ledger) costs15m(name string, now time.Time) []float64 {
+	const width = 15 * time.Minute
+	costs := make([]float64, window24h/width+1)
+	to := now.UnixMilli()
+	from := to - window24h.Milliseconds()
+	last := (to - 1) / width.Milliseconds()
+	evs := l.events[name]
+	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > from })
+	for _, e := range evs[i:] {
+		if e.T > to {
+			break
+		}
+		quarter := (e.T - 1) / width.Milliseconds()
+		costs[len(costs)-1-int(last-quarter)] += e.Cost
+	}
+	return costs
 }
 
 // freesUpAt is when enough old usage leaves the window for spend to drop

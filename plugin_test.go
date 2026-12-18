@@ -353,6 +353,44 @@ func sum(bins []bucket) (b bucket) {
 	return b
 }
 
+func TestCosts15m(t *testing.T) {
+	const q = int64(900000)
+	for _, now := range []int64{1700000250000, 1700002800000} {
+		from := now - window24h.Milliseconds()
+		end := (now + q - 1) / q * q
+		l := ledger{events: map[string][]event{"alice": {
+			{T: from, Cost: 99}, {T: from + 1, Cost: 1},
+			{T: end - 4*q, Cost: 2}, {T: end - 4*q + 1, Cost: 3},
+			{T: end - q, Cost: 4}, {T: end - q + 1, Cost: 0.00001},
+			{T: now, Cost: 0.25}, {T: now + 1, Cost: 99},
+		}}}
+		first := 0
+		if now == end {
+			first = 1 // The leading bucket is empty on a quarter hour.
+		}
+		want := map[int]float64{first: 1, 92: 2, 93: 3, 95: 4, 96: 0.25001}
+		costs := l.costs15m("alice", time.UnixMilli(now))
+		if len(costs) != 97 {
+			t.Fatalf("got %d quarters", len(costs))
+		}
+		for i, cost := range costs {
+			if cost != want[i] {
+				t.Errorf("now %d, quarter %d: got %v, want %v", now, i, cost, want[i])
+			}
+		}
+		if costs := l.costs15m("bob", time.UnixMilli(now)); len(costs) != 97 || sumCosts(costs) != 0 {
+			t.Fatalf("unexpected costs for bob: %v", costs)
+		}
+	}
+}
+
+func sumCosts(costs []float64) (total float64) {
+	for _, cost := range costs {
+		total += cost
+	}
+	return total
+}
+
 func TestSeriesReports(t *testing.T) {
 	setup(t, "")
 	usage(t, "fairshare:alice", "a", "claude-sonnet-5-5", 100_000, 0)
@@ -372,6 +410,9 @@ func TestSeriesReports(t *testing.T) {
 	if strings.Contains(raw, "bob") || me.Name != "alice" || me.SeriesEnd == 0 || me.BucketSeconds != 600 || len(me.Series) != 31 || sum(me.Series) != (bucket{0.2, 1}) || me.SeriesEnd%600000 != 0 {
 		t.Fatalf("unexpected personal series: %s", raw)
 	}
+	if me.AsOfMS == 0 || len(me.Costs15m) != 97 || sumCosts(me.Costs15m) != 0.2 {
+		t.Fatalf("unexpected personal costs: %s", raw)
+	}
 	var team struct {
 		Users []report `json:"users"`
 	}
@@ -380,6 +421,9 @@ func TestSeriesReports(t *testing.T) {
 		t.Fatalf("expected two aligned reports: %+v", team)
 	}
 	for _, u := range team.Users {
+		if u.AsOfMS != team.Users[0].AsOfMS || len(u.Costs15m) != 97 || sumCosts(u.Costs15m) != u.Spend5h {
+			t.Errorf("unexpected daily costs for %s: %+v", u.Name, u)
+		}
 		if len(u.Series) != 31 || sum(u.Series) != (bucket{u.Spend5h, u.Requests5h}) || u.Spend5h != map[string]float64{"alice": 0.2, "bob": 0.4}[u.Name] {
 			t.Errorf("incorrect series for %s: %+v", u.Name, u)
 		}
