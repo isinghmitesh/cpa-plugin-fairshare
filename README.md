@@ -52,7 +52,7 @@ To remove Fair Share, turn it off in the Management Center or set `plugins.confi
 
 ## Managing people
 
-Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for example `https://proxy.example.com/v0/resource/plugins/fairshare/usage`. The Management Center lists it under Plugins as "Team usage", and so does the EasyCLIProxyAPI app.
+Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for example `https://proxy.example.com/v0/resource/plugins/fairshare/usage`. The Management Center lists it under Plugins as "Fair Share", with the Fair Share mark, and so does the EasyCLIProxyAPI app.
 
 - **Teammates** paste their own key and see their usage against their limits, plus their setup command.
 - **Admins** tick "Admin" and paste the management key. They can add a person, which generates a key and shows the setup commands to send them. Under "Edit" beside a person's name they can set that person's 5-hour and 7-day dollar limits, max running requests and requests per minute, and disable or remove them. They can also set the defaults for everyone.

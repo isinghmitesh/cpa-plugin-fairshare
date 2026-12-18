@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -255,8 +256,30 @@ func TestUsagePageVersion(t *testing.T) {
 	if want := `<span class="version">v` + pluginVersion + `</span>`; !strings.Contains(body, want) {
 		t.Errorf("usage page is missing %s", want)
 	}
-	if strings.Contains(body, "{{version}}") {
-		t.Error("usage page still has the version placeholder")
+	if strings.Contains(body, "{{") {
+		t.Error("usage page still has a placeholder")
+	}
+	if want := `<path d="` + markPath + `"/>`; !strings.Contains(body, want) {
+		t.Errorf("usage page is missing the mark %s", want)
+	}
+}
+
+func TestSidebarEntry(t *testing.T) {
+	logo, _ := registration(maxSchema)["metadata"].(map[string]any)["Logo"].(string)
+	svg, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(logo, "data:image/svg+xml;base64,"))
+	if !strings.HasPrefix(logo, "data:image/svg+xml;base64,") || err != nil || !strings.Contains(string(svg), markPath) {
+		t.Errorf("logo is not the mark as an SVG data URI: %q", logo)
+	}
+	// The core HTML-escapes the logo before the Management Center sees it.
+	if html.EscapeString(logo) != logo {
+		t.Errorf("logo changes when HTML-escaped: %q", logo)
+	}
+	raw, err := registerManagement()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"Menu":"Fair Share"`) {
+		t.Errorf("usage page menu entry is not named Fair Share: %s", raw)
 	}
 }
 

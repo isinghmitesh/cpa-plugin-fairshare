@@ -1,5 +1,8 @@
 package main
 
+// markPath draws the Fair Share mark, three bars on a 22 by 22 grid.
+const markPath = "M1 4a2 2 0 0 1 2-2h16v5H1zm0 5h13v5H1zm0 7h8v5H3a2 2 0 0 1-2-2z"
+
 // usagePage is served at /v0/resource/plugins/fairshare/usage.
 // Teammates sign in with their own key and see their usage.
 // Admins sign in with the management key; the page then reads and writes
@@ -273,7 +276,7 @@ const usagePage = `<!doctype html>
   <div class="row">
     <div class="brand row">
       <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true">
-        <path d="M1 4a2 2 0 0 1 2-2h16v5H1zm0 5h13v5H1zm0 7h8v5H3a2 2 0 0 1-2-2z"/>
+        <path d="{{mark}}"/>
       </svg>Fair Share<span class="version">v{{version}}</span>
     </div>
     <span id="who" hidden></span>
