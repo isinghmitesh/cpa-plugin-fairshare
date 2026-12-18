@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -280,6 +281,31 @@ func TestSidebarEntry(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"Menu":"Fair Share"`) {
 		t.Errorf("usage page menu entry is not named Fair Share: %s", raw)
+	}
+}
+
+// The plugin store shows logo.svg before install, and the sidebar shows the
+// plugin's own logo after it, so both must be the same picture.
+func TestStoreLogo(t *testing.T) {
+	file, err := os.ReadFile("logo.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(logoURI, "data:image/svg+xml;base64,"))
+	if strings.TrimSpace(string(file)) != string(svg) {
+		t.Errorf("logo.svg differs from the plugin's logo:\n%s\n%s", file, svg)
+	}
+	raw, err := os.ReadFile("registry.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg struct{ Plugins []struct{ ID, Logo string } }
+	if err := json.Unmarshal(raw, &reg); err != nil {
+		t.Fatal(err)
+	}
+	want := "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/logo.svg"
+	if len(reg.Plugins) != 1 || reg.Plugins[0].ID != pluginID || reg.Plugins[0].Logo != want {
+		t.Errorf("registry entry should be %s with logo %s: %+v", pluginID, want, reg.Plugins)
 	}
 }
 
