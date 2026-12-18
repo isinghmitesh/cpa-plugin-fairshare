@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"html"
 	"math"
 	"net/http"
 	"net/url"
@@ -17,6 +18,9 @@ import (
 
 // pluginVersion is set at release time with -ldflags "-X main.pluginVersion=...".
 var pluginVersion = "0.0.0-dev"
+
+// usagePageHTML is the usage page with this build's version in its header.
+var usagePageHTML = []byte(strings.Replace(usagePage, "{{version}}", html.EscapeString(pluginVersion), 1))
 
 const (
 	pluginID       = "fairshare"
@@ -609,7 +613,7 @@ func handleManagement(body []byte) ([]byte, error) {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'")
 		h.Set("Cache-Control", "no-store")
-		return okEnvelope(map[string]any{"StatusCode": http.StatusOK, "Headers": h, "Body": []byte(usagePage)})
+		return okEnvelope(map[string]any{"StatusCode": http.StatusOK, "Headers": h, "Body": usagePageHTML})
 	}
 	return jsonResponse(http.StatusNotFound, map[string]string{"error": "not found"})
 }

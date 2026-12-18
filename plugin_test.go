@@ -241,6 +241,25 @@ func TestManagement(t *testing.T) {
 	}
 }
 
+func TestUsagePageVersion(t *testing.T) {
+	setup(t, "")
+	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/usage"})
+	if r["StatusCode"].(float64) != 200 {
+		t.Fatalf("usage page: %v", r)
+	}
+	raw, err := base64.StdEncoding.DecodeString(r["Body"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	if want := `<span class="version">v` + pluginVersion + `</span>`; !strings.Contains(body, want) {
+		t.Errorf("usage page is missing %s", want)
+	}
+	if strings.Contains(body, "{{version}}") {
+		t.Error("usage page still has the version placeholder")
+	}
+}
+
 func TestSetupScript(t *testing.T) {
 	setup(t, "public_url: https://proxy.example.ts.net/\nagy_model: Gemini 4 Hydrogen (High)\nagy_models: [claude-opus-5-5, gpt-6.1-sol]\n")
 	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/setup.sh"})

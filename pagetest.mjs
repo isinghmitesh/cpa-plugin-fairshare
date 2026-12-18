@@ -17,12 +17,12 @@ class Node_ {
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices }) {
+function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {} }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
   const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }], ...(publicURL ? { public_url: publicURL, agy_model: "Gemini 4 Hydrogen (High)" } : {}) };
-  const store = stored === undefined ? {} : { "cli-proxy-auth": stored };
+  const store = { ...(stored === undefined ? {} : { "cli-proxy-auth": stored }), ...prefs };
   const handlers = {}, copied = [];
   const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
   const history = { as_of_ms: 1700000250000, costs_15m: [...Array(96).fill(0), 1], series_end_ms: 1700000400000, bucket_seconds: 600,
@@ -38,7 +38,7 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
       createElement: tag => new Node_(tag),
       createElementNS: (ns, tag) => new Node_(tag),
     },
-    localStorage: { getItem: k => (k in store ? store[k] : null) },
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
     location: { origin: "http://127.0.0.1:8317", host: "127.0.0.1:8317", pathname: "/v0/resource/plugins/fairshare/usage", href: "http://127.0.0.1:8317/v0/resource/plugins/fairshare/usage" },
     fetch: async (path, opts = {}) => {
       calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization });
@@ -408,8 +408,33 @@ await run("model prices show each source after the people list", { stored: MK, p
     "$4 in, $20 out, $0.20 cache read, $5 cache write", "$1.50 in, $7.50 out, $0.075 cache read, $1.50 cache write", "EasyCLIProxyAPI", "No price found"])
     assert(t.includes(want), "missing " + want);
   const kids = ids.out.children, heading = kids.findIndex(n => n.text.startsWith("Model prices"));
-  assert(heading > kids.findIndex(n => n.className === "people") && heading === kids.length - 2, "prices not after the people list");
+  assert(heading > kids.findIndex(n => n.className === "people") && heading === kids.length - 1, "prices not after the people list");
   assert(ids.out.find(n => n.text === "No price found").className === "warn", "fallback not flagged");
+});
+await run("model prices start closed and flag problems in the summary", { stored: MK, prices: priceData() }, async ({ ids }) => {
+  const box = ids.out.find(n => n.tagName === "details" && n.className === "pricebox");
+  assert(box && !box.open, "price list should start closed");
+  const summary = box.children[0];
+  assert(summary.tagName === "summary" && summary.text.startsWith("Model prices") && summary.text.includes("3 models, per million tokens"), "summary " + summary.text);
+  assert(summary.find(n => n.className === "warn")?.text === "1 without a price", "problem hidden while closed");
+});
+await run("opening model prices survives a refresh and the next visit", { stored: MK, prices: priceData({ models: priceData().models.slice(0, 1) }) }, async ({ ids, api, store }) => {
+  const box = () => ids.out.find(n => n.className === "pricebox");
+  assert(!box().children[0].find(n => n.className === "warn") && box().children[0].text.includes("1 model, per"), "single model summary");
+  box().open = true; box().ontoggle();
+  assert(store["fairshare-prices-open"] === "1", "choice not saved");
+  await api.refresh();
+  assert(box().open === true, "closed again after a refresh");
+  box().open = false; box().ontoggle();
+  assert(store["fairshare-prices-open"] === "0", "closing not saved");
+});
+await run("a saved open choice opens model prices on load", { stored: MK, prices: priceData(), prefs: { "fairshare-prices-open": "1" } }, async ({ ids }) => {
+  assert(ids.out.find(n => n.className === "pricebox").open === true, "saved choice ignored");
+});
+await run("download and app table problems show while closed", { stored: MK, prices: priceData({
+  models_dev: { enabled: true, models: 0, error: "models.dev: HTTP 502" }, app: { enabled: true, found: true, models: 0, error: "locked" }, models: [] }) }, async ({ ids }) => {
+  const summary = ids.out.find(n => n.className === "pricebox").children[0];
+  assert(summary.text.includes("0 models") && summary.find(n => n.className === "warn").text === "download failed, app table unreadable", "summary " + summary.text);
 });
 await run("price errors, empty prices and missing app table", { stored: MK, prices: priceData({
   models_dev: { enabled: true, models: 0, error: "models.dev: HTTP 502" }, app: { enabled: true, found: false, models: 0 }, models: [] }) }, async ({ ids }) => {

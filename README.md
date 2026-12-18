@@ -65,7 +65,7 @@ Current pace is the dollar cost of requests completed in the last 60 minutes, or
 
 Choose "5h" to see spend and completed requests per 10 minutes over the rolling 5-hour limit window. "4h" gives a closer look at recent requests. Admins can switch "Whole team" to a name to inspect that person's usage. The charts in the people list stay on 24 hours.
 
-Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input.
+Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input. The plugin version shows next to the name at the top of the page.
 
 Set `public_url` to the address teammates use to reach the proxy. The setup commands for a new person use it. Without it they use the address the page was opened on, which may be `http://127.0.0.1:8317`.
 
@@ -156,7 +156,7 @@ Only the model makers' own prices count from models.dev: Anthropic, OpenAI, Goog
 
 EasyCLIProxyAPI keeps `usage.db` in `~/Library/Application Support/com.cpa.gui/usage-records/` on a Mac, `%APPDATA%\com.cpa.gui\usage-records\` on Windows and `~/.local/share/com.cpa.gui/usage-records/` on Linux. To read it the plugin loads the SQLite library that comes with the system: `/usr/lib/libsqlite3.dylib`, `libsqlite3.so.0` or `winsqlite3.dll`. Without the app or the library, prices come from the other sources.
 
-A price applies to requests from then on. Past requests keep the cost they were charged. The admin page lists the models people used in the last 7 days with their prices and sources, and flags any model on the catch-all price.
+A price applies to requests from then on. Past requests keep the cost they were charged. The admin page lists the models people used in the last 7 days with their prices and sources, and flags any model on the catch-all price. The list starts closed. Click "Model prices" to open it, and the page remembers your choice in that browser. While it's closed, the heading still names any problem: a model without a price, a failed download or an unreadable app table.
 
 ## Endpoints
 

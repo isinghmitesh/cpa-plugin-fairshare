@@ -35,6 +35,7 @@ const usagePage = `<!doctype html>
   .top { min-height: 64px; border-bottom: 1px solid var(--line); }
   .brand { font-size: 16px; font-weight: 650; letter-spacing: -.035em; white-space: nowrap; }
   .brand svg { color: var(--ink); }
+  .version { font-size: 12px; font-weight: 450; letter-spacing: 0; color: var(--muted); }
   #who { font-size: 13px; color: var(--muted); padding-left: 12px; margin-left: 4px; border-left: 1px solid var(--edge); }
   .toolbar, .btns, .heading { flex-wrap: wrap; }
   h1, h2, h3, p { margin: 0; }
@@ -163,6 +164,11 @@ const usagePage = `<!doctype html>
   .setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .setup .hint, .more { grid-column: 1/-1; }
   .code { border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .pricebox > summary { display: flex; flex-wrap: wrap; gap: 6px 10px; width: fit-content; max-width: 100%; margin: 26px 0 14px;
+    padding-left: 0; cursor: pointer; }
+  .pricebox > summary:hover { background: none; }
+  .pricebox:not([open]) > summary { margin-bottom: 0; }
+  .pricebox > summary .count { margin-left: 0; color: var(--muted); font-size: 13px; }
   .prices { padding-block: 6px; }
   .prices > .hint { margin: 10px 0; }
   .price { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 2.2fr); gap: 12px;
@@ -266,7 +272,7 @@ const usagePage = `<!doctype html>
     <div class="brand row">
       <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true">
         <path d="M1 4a2 2 0 0 1 2-2h16v5H1zm0 5h13v5H1zm0 7h8v5H3a2 2 0 0 1-2-2z"/>
-      </svg>Fair Share
+      </svg>Fair Share<span class="version">v{{version}}</span>
     </div>
     <span id="who" hidden></span>
   </div>
@@ -295,6 +301,10 @@ const usagePage = `<!doctype html>
 const CFG = "/v8/management/config/plugins/configs/fairshare";
 let selected = "", hours = 24;
 let key = "", admin = false, cfg = null, etag = "", busy = false;
+// Whether the model price list is open, kept across refreshes and visits.
+const PRICES_OPEN = "fairshare-prices-open";
+let pricesOpen = false;
+try { pricesOpen = localStorage.getItem(PRICES_OPEN) === "1"; } catch (e) {}
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) e.append(k); return e; };
 const msg = (t, cls = "muted") => {
@@ -840,7 +850,21 @@ function priceSection(p) {
       el("span", {}, perMillion(m.input) + " in, " + perMillion(m.output) + " out, " +
         perMillion(m.cache_read) + " cache read, " + perMillion(m.cache_write) + " cache write")));
   }
-  return [el("div", { className: "heading" }, el("h2", {}, "Model prices", el("span", { className: "count" }, "per million tokens"))), box];
+  // Closed by default. Problems stay visible in the summary line.
+  const problems = [];
+  if (missing.length) problems.push(missing.length + " without a price");
+  if (dev.error) problems.push("download failed");
+  if (app.error) problems.push("app table unreadable");
+  const n = p.models.length;
+  const summary = el("summary", {}, el("h2", {}, "Model prices"),
+    el("span", { className: "count" }, count(n) + (n === 1 ? " model" : " models") + ", per million tokens"));
+  if (problems.length) summary.append(el("span", { className: "warn" }, problems.join(", ")));
+  const section = el("details", { className: "pricebox", open: pricesOpen }, summary, box);
+  section.ontoggle = () => {
+    pricesOpen = section.open;
+    try { localStorage.setItem(PRICES_OPEN, pricesOpen ? "1" : "0"); } catch (e) {}
+  };
+  return [section];
 }
 
 function setNum(obj, field, value) {
