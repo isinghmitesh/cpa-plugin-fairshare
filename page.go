@@ -126,12 +126,18 @@ const usagePage = `<!doctype html>
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .off { color: var(--muted); }
   .status { gap: 6px; font-size: 12px; font-weight: 500; }
   .status::before { content: ""; background: currentColor; width: 6px; height: 6px; border-radius: 50%; flex: none; }
-  .columns { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2.1fr) repeat(2, minmax(0, 1fr)) .85fr .6fr 50px;
-    align-items: center; gap: 2.2%; padding: 14px 18px; }
+  .columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 2fr) 130px repeat(2, minmax(0, 1fr)) 106px 66px 54px;
+    align-items: center; gap: 1.5%; padding: 14px 18px; }
+  .pace { font-size: 12px; color: var(--muted); }
+  .pace strong { display: block; font-size: 13px; font-weight: 550; color: var(--text); }
+  .person .pace { text-align: right; }
+  .totals .pace { font-size: 13px; }
+  .totals .pace strong { font-size: 16px; }
   .labels { color: var(--muted); background: var(--soft); font-size: 12px; font-weight: 500; padding-block: 9px; border-radius: 10px 10px 0 0; }
   .person { position: relative; border-top: 1px solid var(--line); }
   .person h3 { font-weight: 580; font-size: 14px; margin-bottom: 3px; }
   .meter, .metric { font-size: 13px; text-align: right; }
+  .labels .metric { font-size: inherit; }
   .meter span, .metric span { color: var(--muted); }
   .meter b { font-weight: 550; }
   .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 6px; }
@@ -162,8 +168,11 @@ const usagePage = `<!doctype html>
   .more pre { margin-top: 6px; background: var(--soft); }
   .more summary { padding-left: 0; color: var(--ink); }
 
-  @media (max-width: 1000px) {
-    .columns { gap: 1.6%; padding-inline: 12px; }
+  @media (max-width: 1080px) {
+    .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) 126px repeat(2, minmax(0, 1fr)) 56px 60px;
+      gap: 1.3%; padding-inline: 12px; }
+    .calls { display: none; }
+    .meter .mobile:last-child { display: block; margin-top: 5px; font-size: 12px; }
     .person .day { --gap: 6px; }
     .labels .line span { display: none; }
   }
@@ -172,6 +181,11 @@ const usagePage = `<!doctype html>
     .charts { padding-inline: 14px; }
     .wrap { padding-inline: 16px; }
     .axis span:nth-child(even):not(:last-child) { display: none; }
+  }
+  @media (min-width: 741px) and (max-width: 880px) {
+    .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) 126px 90px 106px 50px 60px; gap: 8px; }
+    .person .day { --amount: 50px; }
+    .meter, .metric { font-size: 12px; }
   }
   @media (max-width: 740px) {
     .overview .day { padding: 14px; }
@@ -200,8 +214,8 @@ const usagePage = `<!doctype html>
     .identity h3 { font-size: 15px; }
     .mobile { display: block; font-size: 12px; }
     .meter, .metric { text-align: left; align-self: start; }
-    .calls { display: none; }
-    .meter .mobile:last-child { margin-top: 5px; }
+    .pace { grid-column: 1/-1; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .totals .pace strong { font-size: 14px; }
     .metric:not(.calls) { grid-column: 1/-1; display: flex; gap: 4px; font-size: 12px; }
     .metric .models { width: auto; margin-left: auto; }
     .flags { order: 3; width: 100%; margin: 0; }
@@ -434,6 +448,18 @@ function userStatus(u) {
   return el("span", { className: "status " + s.cls }, s.text);
 }
 
+function pace(u) {
+  const rate = u.dollars_per_hour || 0;
+  let forecast;
+  if (u.disabled || u.blocked_until) forecast = "No projection";
+  else if (!u.limit_5h) forecast = "No 5h limit";
+  else if (!rate) forecast = "Idle";
+  else if (u.projected_5h_ms) forecast = "5h limit around " + hhmm(new Date(u.projected_5h_ms));
+  else forecast = "Stays under 5h limit";
+  return el("div", { className: "pace", title: "The rate uses the last 60 minutes of spend and drops to zero after 15 minutes without a paid request." },
+    el("strong", {}, dollars(rate) + "/hr"), el("span", {}, forecast));
+}
+
 function totals(users, personal) {
   const sum = f => users.reduce((a, u) => a + (u[f] || 0), 0);
   const person = personal && users[0];
@@ -451,7 +477,10 @@ function totals(users, personal) {
     if (person.rpm) live.append(el("div", { className: "models" }, "Max " + person.rpm + " per minute"));
     if (person.models?.length) live.append(el("div", { className: "models" }, "Models: " + person.models.join(", ")));
   }
-  return el("div", { className: "totals" }, total("Last 5 hours", "5h"), total("Last 7 days", "7d"), live);
+  const box = el("div", { className: "totals" }, total("Last 5 hours", "5h"), total("Last 7 days", "7d"));
+  if (person) box.append(pace(person));
+  box.append(live);
+  return box;
 }
 
 // Every report in a response uses the same ten-minute intervals, oldest first,
@@ -715,7 +744,7 @@ function personRow(u, bins, max) {
   const live = el("div", { className: "metric" }, el("span", { className: "mobile" }, "Running "), running(u));
   if (u.rpm) live.append(el("div", { className: "models" }, "Max " + u.rpm + "/min"));
   return el("article", { className: "person" },
-    el("div", { className: "columns" }, identity, dayChart(bins, u.name, max),
+    el("div", { className: "columns" }, identity, dayChart(bins, u.name, max), pace(u),
       meter("Last 5 hours", u.spend_5h, u.limit_5h, u.requests_5h),
       meter("Last 7 days", u.spend_7d, u.limit_7d, u.requests_7d), calls, live), editPanel(u));
 }
@@ -756,8 +785,9 @@ function render(users) {
   const days = users.map(u => hourly([u]));
   const max = Math.max(...days.map(bins => bins.at(-1).total)) || 1;
   const scale = el("div", { className: "line" }, "Last 24 hours", el("span", {}, "$0 to " + dollars(max)));
-  const labels = el("div", { className: "columns labels" }, "Person", scale, ...["Last 5 hours", "Last 7 days", "Requests 5h / 7d", "Running"].map(
-    label => el("span", { className: "metric" }, label)));
+  const labels = el("div", { className: "columns labels" }, "Person", scale, ...["Current pace", "Last 5 hours", "Last 7 days"].map(
+    label => el("span", { className: "metric" }, label)),
+    el("span", { className: "metric calls" }, "Requests 5h / 7d"), el("span", { className: "metric" }, "Running"));
   out.append(el("div", { className: "people" }, labels, ...users.map((u, i) => personRow(u, days[i], max))));
 }
 

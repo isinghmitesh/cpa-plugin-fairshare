@@ -61,6 +61,8 @@ Inside the EasyCLIProxyAPI app, the page gets the management key from the app an
 
 The page opens with a running total of spend over the last 24 hours. A steeper line means faster spending. Admins see a chart for each person on the same dollar scale. Hover, tap or use the arrow keys to see how much that person spent in one local hour. The first hour starts at the 24-hour cutoff. The last ends at "now".
 
+Current pace is the dollar cost of requests completed in the last 60 minutes, or $0/hr after 15 minutes without spend. The page estimates when each person will reach their 5-hour limit in local time if they keep spending at that rate. The estimate accounts for older requests leaving the rolling window. It stays neutral because the bar and status colors describe actual spend. The page skips a 7-day estimate because one hour of activity tells little about nights and days off.
+
 Choose "5h" to see spend and completed requests per 10 minutes over the rolling 5-hour limit window. "4h" gives a closer look at recent requests. Admins can switch "Whole team" to a name to inspect that person's usage. The charts in the people list stay on 24 hours.
 
 Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input.
@@ -152,6 +154,10 @@ Keys must be at least 20 characters and unique. `data_file` takes an absolute pa
 Both usage endpoints include a `series` array in each person's report. It has 31 buckets, oldest first. Each bucket contains `cost` in US dollars before rounding to cents and `requests` as a count. Each bucket spans `bucket_seconds` (600 seconds), excludes its start and includes its end. Buckets sit on 10-minute boundaries of Unix time. The last one ends at `series_end_ms` in Unix milliseconds, the next boundary after the moment of the request, so it is still filling. The series counts the same requests as `spend_5h`. That 5-hour window needs 31 buckets, so the oldest one is partial. Reports in one admin response share the same end time.
 
 Each report also includes `as_of_ms`, the report time in Unix milliseconds, and `costs_15m`, an array of 97 dollar amounts before rounding to cents, oldest first. These count events after `as_of_ms - 86400000` through `as_of_ms` inclusive. Each bucket excludes its start and includes its end. The last bucket ends at the first UTC quarter hour at or after the report time. The first and last buckets together cover 15 minutes. On a quarter hour the first bucket is empty. The page groups these amounts by the viewer's local clock hours, including in time zones such as UTC+5:30 and UTC+5:45.
+
+Each report includes `dollars_per_hour`, the current pace in US dollars before rounding to cents. It sums costs after `as_of_ms - 3600000` through `as_of_ms` inclusive. The rate is zero if no paid request finished in the last 15 minutes, if the person is disabled or if either dollar limit blocks them.
+
+`projected_5h_ms` is the first Unix millisecond when the rolling 5-hour spend would reach `limit_5h` at that rate. Each real cost drops out exactly 5 hours after the request finished. After 5 hours the window holds only projected spend and stays at five times the hourly rate. The report omits this field if the rate is zero, the person has no 5-hour limit or the projected spend stays below the limit.
 
 ## How it works
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -146,16 +147,62 @@ func (l *ledger) rewrite() error {
 	return os.Rename(tmp, l.path)
 }
 
+// window returns the events in (now-duration, now]. An event can arrive
+// between taking the report timestamp and acquiring the lock.
+func (l *ledger) window(name string, duration time.Duration, now time.Time) []event {
+	evs := l.events[name]
+	from, to := now.Add(-duration).UnixMilli(), now.UnixMilli()
+	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > from })
+	for len(evs) > i && evs[len(evs)-1].T > to {
+		evs = evs[:len(evs)-1]
+	}
+	return evs[i:]
+}
+
 // spend sums a person's cost and request count over the window ending now.
 func (l *ledger) spend(name string, window time.Duration, now time.Time) (cost float64, requests int) {
-	evs := l.events[name]
-	since := now.Add(-window).UnixMilli()
-	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > since })
-	for _, e := range evs[i:] {
+	evs := l.window(name, window, now)
+	for _, e := range evs {
 		cost += e.Cost
-		requests++
 	}
-	return cost, requests
+	return cost, len(evs)
+}
+
+// hourlyRate counts the last hour only while the person is still spending.
+func (l *ledger) hourlyRate(name string, now time.Time) float64 {
+	evs := l.window(name, time.Hour, now)
+	idle := now.Add(-15 * time.Minute).UnixMilli()
+	var rate float64
+	for i := len(evs) - 1; i >= 0; i-- {
+		if rate == 0 && evs[i].T <= idle {
+			return 0
+		}
+		rate += evs[i].Cost
+	}
+	return rate
+}
+
+// projected5h returns the first millisecond at the limit, or zero.
+// Between expirations only projected spend grows. A hit at the exact
+// expiry does not count because the old cost has already left the window.
+func (l *ledger) projected5h(name string, now time.Time, spend, limit, rate float64) int64 {
+	if rate <= 0 || limit <= 0 || spend >= limit {
+		return 0
+	}
+	from := now.Add(-window5h).UnixMilli()
+	for _, e := range l.window(name, window5h, now) {
+		delay := math.Ceil((limit - spend) * float64(time.Hour.Milliseconds()) / rate)
+		if delay < float64(e.T-from) {
+			return now.UnixMilli() + int64(delay)
+		}
+		spend -= e.Cost
+	}
+	// After the last expiry, only projected spend remains. It stops
+	// growing at five hours, even if the person keeps spending.
+	if rate*window5h.Hours() >= limit {
+		return now.UnixMilli() + int64(math.Ceil(limit*float64(time.Hour.Milliseconds())/rate))
+	}
+	return 0
 }
 
 const bucketWidth = 10 * time.Minute
@@ -220,11 +267,8 @@ func (l *ledger) costs15m(name string, now time.Time) []float64 {
 // freesUpAt is when enough old usage leaves the window for spend to drop
 // below limit.
 func (l *ledger) freesUpAt(name string, window time.Duration, limit float64, now time.Time) time.Time {
-	evs := l.events[name]
-	since := now.Add(-window).UnixMilli()
-	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > since })
 	total, _ := l.spend(name, window, now)
-	for _, e := range evs[i:] {
+	for _, e := range l.window(name, window, now) {
 		total -= e.Cost
 		if total < limit {
 			return time.UnixMilli(e.T).Add(window)

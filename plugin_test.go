@@ -410,6 +410,9 @@ func TestSeriesReports(t *testing.T) {
 	if strings.Contains(raw, "bob") || me.Name != "alice" || me.SeriesEnd == 0 || me.BucketSeconds != 600 || len(me.Series) != 31 || sum(me.Series) != (bucket{0.2, 1}) || me.SeriesEnd%600000 != 0 {
 		t.Fatalf("unexpected personal series: %s", raw)
 	}
+	if me.DollarsPerHour != 0.2 || me.Projected5hMS != me.AsOfMS+(4*time.Hour).Milliseconds() {
+		t.Fatalf("unexpected personal pace: %s", raw)
+	}
 	if me.AsOfMS == 0 || len(me.Costs15m) != 97 || sumCosts(me.Costs15m) != 0.2 {
 		t.Fatalf("unexpected personal costs: %s", raw)
 	}
@@ -421,6 +424,9 @@ func TestSeriesReports(t *testing.T) {
 		t.Fatalf("expected two aligned reports: %+v", team)
 	}
 	for _, u := range team.Users {
+		if u.DollarsPerHour != u.Spend5h || (u.Name == "alice" && u.Projected5hMS != u.AsOfMS+(4*time.Hour).Milliseconds()) || (u.Name == "bob" && u.Projected5hMS != 0) {
+			t.Errorf("unexpected pace for %s: %+v", u.Name, u)
+		}
 		if u.AsOfMS != team.Users[0].AsOfMS || len(u.Costs15m) != 97 || sumCosts(u.Costs15m) != u.Spend5h {
 			t.Errorf("unexpected daily costs for %s: %+v", u.Name, u)
 		}

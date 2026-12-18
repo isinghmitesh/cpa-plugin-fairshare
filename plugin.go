@@ -478,6 +478,9 @@ type report struct {
 	RPM           int       `json:"rpm"`
 	Models        []string  `json:"models,omitempty"`
 	Blocked       string    `json:"blocked_until,omitempty"`
+
+	DollarsPerHour float64 `json:"dollars_per_hour"`
+	Projected5hMS  int64   `json:"projected_5h_ms,omitempty"`
 }
 
 // reportFor needs st locked.
@@ -503,6 +506,9 @@ func reportFor(u *user, now time.Time) report {
 		}
 		if !until.IsZero() {
 			r.Blocked = until.Format(time.RFC3339)
+		} else if !u.Disabled {
+			r.DollarsPerHour = st.led.hourlyRate(u.Name, now)
+			r.Projected5hMS = st.led.projected5h(u.Name, now, r.Spend5h, u.Limit5h, r.DollarsPerHour)
 		}
 	}
 	r.Spend5h = math.Round(r.Spend5h*100) / 100

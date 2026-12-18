@@ -17,7 +17,7 @@ class Node_ {
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, accepted = true }) {
+function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
@@ -43,7 +43,7 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
     fetch: async (path, opts = {}) => {
       calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization });
       const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
-      if (path === "me") return opts.headers?.Authorization === "Bearer sk-team-abc" ? resp(200, { ...history, name: "zoe", spend_5h: 1, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0 }) : resp(401, {});
+      if (path === "me") return opts.headers?.Authorization === "Bearer sk-team-abc" ? resp(200, me || { ...history, name: "zoe", spend_5h: 1, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0 }) : resp(401, {});
       if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: users || cfg.users.map(u => ({ ...history, name: u.name, disabled: u.disabled, spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 })) }) : resp(usageStatus, { error: "bad" });
       if (path.startsWith("/v8/management/config") && (opts.method || "GET") === "GET") return resp(200, cfg, { ETag: weakEtag ? 'W/"e1"' : '"e1"' });
       if (opts.method === "PUT") {
@@ -180,6 +180,48 @@ const day = node => node.find(n => n.className === "day");
 const line = node => day(node).find(n => n.tagName === "polyline").points.split(" ");
 const hours = node => day(node).find(n => n.type === "range");
 const people = ids => ids.out.find(n => n.className === "people").children.slice(1);
+
+const fast = { ...team[0], spend_5h: 30, limit_5h: 40, dollars_per_hour: 20, projected_5h_ms: 1700002050000 };
+const localHit = new Date(fast.projected_5h_ms).toTimeString().slice(0, 5);
+const pace = node => node.find(n => n.className === "pace");
+const totals = ids => ids.out.find(n => n.className === "totals");
+
+await run("admin shows current pace and local projection per person", { stored: MK, users: [
+  fast, { ...team[1], dollars_per_hour: 6 }
+] }, async ({ ids, api }) => {
+  const [alice, bob] = people(ids);
+  assert(!pace(totals(ids)) && ids.out.text.includes("Current pace"), "team heading");
+  assert(pace(alice).text === "$20.00/hr5h limit around " + localHit, "local hit: " + pace(alice).text);
+  assert(alice.find(n => n.className === "status ok") && bob.find(n => n.className === "status warn"), "forecast changed status");
+  assert(pace(bob).text === "$6.00/hrStays under 5h limit", "safe pace");
+  const picker = byTag(ids, "select");
+  picker.value = "alice"; picker.onchange();
+  button(ids, "5h").onclick();
+  await api.refresh();
+  assert(pace(totals(ids)).text === pace(alice).text, "selected pace lost on refresh");
+});
+
+await run("idle, unlimited, blocked and disabled people have no warning", { stored: MK, users: [
+  { ...team[0], dollars_per_hour: 0 },
+  { ...team[0], limit_5h: 0, dollars_per_hour: .002 },
+  { ...team[0], blocked_until: new Date(1700002800000).toISOString(), dollars_per_hour: 0 },
+  { ...team[0], disabled: true, dollars_per_hour: 0 }
+] }, async ({ ids }) => {
+  const [idle, unlimited, blocked, disabled] = people(ids);
+  assert(pace(idle).text === "$0.00/hrIdle", "idle");
+  assert(pace(unlimited).text === "<$0.01/hrNo 5h limit", "unlimited or sub-cent rate");
+  assert(blocked.text.includes("At limit until") && pace(blocked).text === "$0.00/hrNo projection", "blocked");
+  assert(disabled.text.includes("Disabled") && pace(disabled).text === "$0.00/hrNo projection", "disabled");
+});
+
+await run("teammate sees their own pace in every chart view", { me: fast }, async ({ ids, calls }) => {
+  ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
+  for (const period of ["24h", "4h", "5h"]) {
+    button(ids, period).onclick();
+    assert(pace(totals(ids)).text === "$20.00/hr5h limit around " + localHit, "personal pace " + period);
+  }
+  assert(calls.length === 1 && calls[0].path === "me", "unexpected team request");
+});
 
 await run("daily totals share a dollar scale and stay visible when filtering", { stored: MK, users: team }, async ({ ids }) => {
   const [alice, bob] = people(ids);
