@@ -51,7 +51,10 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 	switch method {
 	case "plugin.register", "plugin.reconfigure":
 		return configure(body)
-	case "plugin.quiesce", "plugin.shutdown":
+	case "plugin.quiesce":
+		return okEnvelope(struct{}{})
+	case "plugin.shutdown":
+		stopPriceSync()
 		return okEnvelope(struct{}{})
 	case "frontend_auth.identifier":
 		return okEnvelope(map[string]string{"identifier": pluginID})
@@ -113,6 +116,7 @@ func configure(body []byte) ([]byte, error) {
 		st.byPrincipl[u.principal] = u
 	}
 	st.schema = min(req.SchemaVersion, maxSchema)
+	startPriceSync(cfg.pricing)
 	return okEnvelope(registration(st.schema))
 }
 
@@ -135,7 +139,9 @@ func registration(schema uint32) map[string]any {
 				field("max_concurrent", "integer", 0, "Requests one person may have running at once. 0 means no limit."),
 				field("rpm", "integer", 0, "Requests one person may start per minute. 0 means no limit."),
 				field("users", "array", []any{}, "People: name and key, plus optional limit_5h, limit_7d, max_concurrent, rpm, models (glob list) and disabled."),
-				field("prices", "array", []any{}, "Extra prices per million tokens: match, input, output, cache_read, cache_write. Checked before the built-in table."),
+				field("prices", "array", []any{}, "Your own prices per million tokens: match, input, output, cache_read, cache_write. They win over every other price source."),
+				field("price_sync", "boolean", true, "Download model prices from models.dev when the plugin starts, which happens after every EasyCLIProxyAPI update, and once a day. The download sends no usage data."),
+				field("app_prices_db", "string", "", "EasyCLIProxyAPI's usage.db, read (never written) for prices set or synced in the app. Empty means the app's usual folder. off skips it."),
 				field("data_file", "string", "~/.config/fairshare/usage.jsonl", "Where the last 7 days of team usage are kept."),
 				field("public_url", "string", "", "Address teammates use to reach the proxy, for example https://proxy.example.com. Used in the setup lines for a new person."),
 				field("agy_model", "string", "", "Default model label setup.sh gives the Antigravity CLI (agy), for example \"Gemini 4 Hydrogen (High)\". Empty keeps agy's own default."),
@@ -415,7 +421,7 @@ func handleUsage(body []byte) ([]byte, error) {
 	if in+out+cr+cw == 0 {
 		return okEnvelope(struct{}{})
 	}
-	p := st.cfg.price(model)
+	p, _ := priceFor(st.cfg, model)
 	cost := (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead + float64(cw)*p.CacheWrite) / 1e6
 	e := event{T: now.UnixMilli(), User: u.Name, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw}
 	if err := st.led.add(e, now); err != nil {
@@ -554,13 +560,15 @@ func handleManagement(body []byte) ([]byte, error) {
 		// The core checked the management key before calling us.
 		st.Lock()
 		out := struct {
-			Users []report `json:"users"`
+			Users  []report    `json:"users"`
+			Prices priceStatus `json:"prices"`
 		}{Users: []report{}}
 		if st.cfg != nil {
 			for _, u := range st.cfg.users {
 				out.Users = append(out.Users, reportFor(u, now))
 			}
 		}
+		out.Prices = priceReport(now)
 		st.Unlock()
 		sort.Slice(out.Users, func(i, j int) bool { return out.Users[i].Spend7d > out.Users[j].Spend7d })
 		return jsonResponse(http.StatusOK, out)

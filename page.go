@@ -163,6 +163,14 @@ const usagePage = `<!doctype html>
   .setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .setup .hint, .more { grid-column: 1/-1; }
   .code { border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .prices { padding-block: 6px; }
+  .prices > .hint { margin: 10px 0; }
+  .price { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 2.2fr); gap: 12px;
+    align-items: baseline; padding: 11px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .prices > .hint + .price { border-top: 0; }
+  .price b { font-weight: 550; overflow-wrap: anywhere; }
+  .price span { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .price .warn { color: var(--warn); }
   .ch { padding: 6px 8px 6px 12px; background: var(--soft); font-size: 13px; font-weight: 550; }
   pre { margin: 0; padding: 12px; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
   .more pre { margin-top: 6px; background: var(--soft); }
@@ -198,6 +206,8 @@ const usagePage = `<!doctype html>
     .person .trace { height: 55px; }
     .day .axis { font-size: 11px; }
     details.edit > summary { top: 14px; }
+    .price { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+    .price span:last-child { grid-column: 1/-1; }
     .top { flex-wrap: wrap; padding: 10px 0; gap: 0; }
     .overview, .setup { grid-template-columns: minmax(0, 1fr); }
     .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px; border: 0; border-bottom: 1px solid var(--line); }
@@ -420,7 +430,7 @@ async function load(first) {
     etag = (c.headers.get("ETag") || "").replace(/^W\//, "");
     cfg = config;
     if (!Array.isArray(cfg.users)) cfg.users = [];
-    render(data.users);
+    render(data.users, data.prices);
     signedIn("Admin");
     msg("");
     return true;
@@ -769,10 +779,16 @@ function editPanel(u) {
     el("div", { className: "btns" }, save, toggle, remove));
 }
 
-function render(users) {
+function render(users, prices) {
   const out = $("#out");
   out.replaceChildren(overview(users));
   if (!admin) return;
+  peopleList(users);
+  out.append(...priceSection(prices));
+}
+
+function peopleList(users) {
+  const out = $("#out");
   const flags = el("div", { className: "flags" });
   const at = users.filter(u => !u.disabled && u.blocked_until).length;
   const near = users.filter(u => stateOf(u).cls === "warn").length;
@@ -789,6 +805,42 @@ function render(users) {
     label => el("span", { className: "metric" }, label)),
     el("span", { className: "metric calls" }, "Requests 5h / 7d"), el("span", { className: "metric" }, "Running"));
   out.append(el("div", { className: "people" }, labels, ...users.map((u, i) => personRow(u, days[i], max))));
+}
+
+const perMillion = v => "$" + (Number.isInteger(v) ? String(v)
+  : Math.abs(v * 100 - Math.round(v * 100)) < 1e-9 ? v.toFixed(2) : String(+v.toPrecision(3)));
+const priceSource = { config: "Your config", app: "EasyCLIProxyAPI", "models.dev": "models.dev", "built-in": "Fair Share's table", fallback: "No price found" };
+function whenSynced(iso) {
+  const d = new Date(iso), today = new Date();
+  return (d.toDateString() === today.toDateString() ? "today" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + " at " + hhmm(d);
+}
+
+// Where each model's price comes from, for models used in the last 7 days.
+function priceSection(p) {
+  if (!p || !Array.isArray(p.models)) return [];
+  const dev = p.models_dev || {}, app = p.app || {};
+  const box = el("div", { className: "card prices" });
+  const notes = [];
+  notes.push(!dev.enabled ? "Downloading prices from models.dev is off."
+    : dev.synced_at ? "Prices from models.dev, downloaded " + whenSynced(dev.synced_at) + "."
+    : "Prices from models.dev have not been downloaded yet.");
+  if (app.enabled) notes.push(!app.found ? "EasyCLIProxyAPI's price table was not found on this computer."
+    : app.models ? "EasyCLIProxyAPI's price table sets " + count(app.models) + (app.models === 1 ? " model." : " models.")
+    : "EasyCLIProxyAPI's price table is empty.");
+  box.append(el("p", { className: "hint" }, notes.join(" ")));
+  if (dev.error) box.append(el("p", { className: "hint warn" }, "The last models.dev download failed: " + dev.error));
+  if (app.error) box.append(el("p", { className: "hint warn" }, app.error));
+  const missing = p.models.filter(m => m.source === "fallback").map(m => m.model);
+  if (missing.length) box.append(el("p", { className: "hint warn" }, (missing.length === 1 ? "1 model has" : missing.length + " models have") +
+    " no price and costs $1 input and $5 output per million tokens until models.dev lists it: " + missing.join(", ")));
+  if (!p.models.length) box.append(el("p", { className: "hint" }, "No requests in the last 7 days."));
+  for (const m of p.models) {
+    box.append(el("div", { className: "price" }, el("b", {}, m.model),
+      el("span", { className: m.source === "fallback" ? "warn" : "" }, priceSource[m.source] || m.source),
+      el("span", {}, perMillion(m.input) + " in, " + perMillion(m.output) + " out, " +
+        perMillion(m.cache_read) + " cache read, " + perMillion(m.cache_write) + " cache write")));
+  }
+  return [el("div", { className: "heading" }, el("h2", {}, "Model prices", el("span", { className: "count" }, "per million tokens"))), box];
 }
 
 function setNum(obj, field, value) {

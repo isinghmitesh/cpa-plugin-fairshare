@@ -48,11 +48,29 @@ users:
     models: ["claude-*"]
     max_concurrent: 1
 ` + extra
+	// Tests never download prices or read this computer's app database.
+	if !strings.Contains(extra, "price_sync:") {
+		yml += "\nprice_sync: false"
+	}
+	if !strings.Contains(extra, "app_prices_db:") {
+		yml += "\napp_prices_db: off"
+	}
 	st.led = nil
 	st.active = map[string]activeRequest{}
 	st.recent = map[string][]time.Time{}
 	st.seenUsage = map[string]time.Time{}
 	call(t, "plugin.register", map[string]any{"config_yaml": []byte(yml), "schema_version": 13})
+	// Stop the refresh loop so tests can set prices without a race.
+	stopPriceSync()
+	resetPrices()
+}
+
+func resetPrices() {
+	book.Lock()
+	book.app, book.appFound, book.appReadAt, book.appErr = nil, false, time.Time{}, ""
+	book.dev, book.devAt, book.devTried, book.devErr = nil, time.Time{}, time.Time{}, ""
+	book.Unlock()
+	unpriced.Store(false)
 }
 
 func auth(t *testing.T, key string) map[string]any {

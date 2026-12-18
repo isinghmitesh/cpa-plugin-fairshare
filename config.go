@@ -30,6 +30,11 @@ type Config struct {
 	AgyModel string `yaml:"agy_model"`
 	// AgyModels are pool model IDs setup.sh adds to agy as custom models.
 	AgyModels []string `yaml:"agy_models"`
+	// PriceSync downloads model prices from models.dev. Unset means on.
+	PriceSync *bool `yaml:"price_sync"`
+	// AppPricesDB is EasyCLIProxyAPI's usage.db, read for its model_prices
+	// table. Empty means the app's usual place. "off" skips it.
+	AppPricesDB string `yaml:"app_prices_db"`
 }
 
 // UserConf is one person. Unset limits use the plugin-wide value.
@@ -53,7 +58,8 @@ type Price struct {
 	CacheWrite float64 `yaml:"cache_write"`
 }
 
-// defaultPrices is used after any prices from the config. First match wins.
+// defaultPrices is used when no other source has a model. First match wins.
+// The last entry catches every other model.
 var defaultPrices = []Price{
 	{"claude-fable*", 8, 40, 0.40, 10},
 	{"claude-opus-5-5*", 4, 20, 0.20, 5},
@@ -105,7 +111,8 @@ type parsedConfig struct {
 	users    []*user
 	byKey    map[[32]byte]*user
 	dataFile string
-	prices   []Price
+	prices   []Price // from the config only
+	pricing  priceSettings
 }
 
 func parseConfig(raw []byte) (*parsedConfig, error) {
@@ -178,24 +185,44 @@ func parseConfig(raw []byte) (*parsedConfig, error) {
 		pr.Match = strings.ToLower(strings.TrimSpace(pr.Match))
 		p.prices = append(p.prices, pr)
 	}
-	p.prices = append(p.prices, defaultPrices...)
 
 	df := strings.TrimSpace(cfg.DataFile)
 	if df == "" {
 		df = "~/.config/fairshare/usage.jsonl"
 	}
-	if strings.HasPrefix(df, "~/") || strings.HasPrefix(df, `~\`) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, fmt.Errorf("fairshare config: cannot resolve ~ in data_file: %w", err)
-		}
-		df = filepath.Join(home, df[2:])
-	}
-	if !filepath.IsAbs(df) {
-		return nil, fmt.Errorf("fairshare config: data_file must be an absolute path or start with ~/ (~\\ on Windows)")
+	df, err := absPath("data_file", df)
+	if err != nil {
+		return nil, err
 	}
 	p.dataFile = df
+
+	p.pricing = priceSettings{sync: cfg.PriceSync == nil || *cfg.PriceSync,
+		cacheFile: filepath.Join(filepath.Dir(df), "models-dev-prices.json")}
+	switch db := strings.TrimSpace(cfg.AppPricesDB); {
+	case strings.EqualFold(db, "off"):
+	case db == "":
+		p.pricing.appDB = defaultAppDB()
+	default:
+		if p.pricing.appDB, err = absPath("app_prices_db", db); err != nil {
+			return nil, err
+		}
+	}
 	return p, nil
+}
+
+// absPath expands a leading ~/ (or ~\ on Windows) and requires an absolute path.
+func absPath(field, path string) (string, error) {
+	if strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("fairshare config: cannot resolve ~ in %s: %w", field, err)
+		}
+		path = filepath.Join(home, path[2:])
+	}
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("fairshare config: %s must be an absolute path or start with ~/ (~\\ on Windows)", field)
+	}
+	return path, nil
 }
 
 func pick[T any](override *T, fallback T) T {
@@ -203,16 +230,6 @@ func pick[T any](override *T, fallback T) T {
 		return *override
 	}
 	return fallback
-}
-
-func (p *parsedConfig) price(model string) Price {
-	m := strings.ToLower(model)
-	for _, pr := range p.prices {
-		if glob(pr.Match, m) {
-			return pr
-		}
-	}
-	return defaultPrices[len(defaultPrices)-1]
 }
 
 func (u *user) modelAllowed(models ...string) bool {

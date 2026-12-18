@@ -75,6 +75,11 @@ jobs:
           CGO_ENABLED=1 go build -trimpath -buildmode=c-shared -ldflags "-s -w -X main.pluginVersion=$VERSION" -o "$LIB" .
           rm -f "dist/$PLUGIN_ID.h"
 
+      # The plugin loads the system's SQLite library at run time to read
+      # EasyCLIProxyAPI's price table. Check that it loads on every target.
+      - name: Read a price table with the system SQLite
+        run: CGO_ENABLED=1 go test -count=1 -run 'TestReadAppPrices|TestRefreshReadsAppTable' .
+
       - name: Download CLIProxyAPI ${{ env.CORE_VERSION }}
         run: |
           name="CLIProxyAPI_${CORE_VERSION}_${{ matrix.core }}"

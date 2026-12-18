@@ -90,7 +90,7 @@ func cliproxyPluginFree(ptr unsafe.Pointer, _ C.size_t) {
 }
 
 //export cliproxyPluginShutdown
-func cliproxyPluginShutdown() {}
+func cliproxyPluginShutdown() { stopPriceSync() }
 
 // safeHandle keeps a bug in this plugin from taking down the proxy process:
 // a panic becomes an error envelope instead.

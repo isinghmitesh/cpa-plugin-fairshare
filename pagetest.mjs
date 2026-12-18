@@ -17,7 +17,7 @@ class Node_ {
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true }) {
+function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
@@ -44,7 +44,7 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
       calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization });
       const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
       if (path === "me") return opts.headers?.Authorization === "Bearer sk-team-abc" ? resp(200, me || { ...history, name: "zoe", spend_5h: 1, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0 }) : resp(401, {});
-      if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: users || cfg.users.map(u => ({ ...history, name: u.name, disabled: u.disabled, spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 })) }) : resp(usageStatus, { error: "bad" });
+      if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: users || cfg.users.map(u => ({ ...history, name: u.name, disabled: u.disabled, spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 })), ...(prices ? { prices } : {}) }) : resp(usageStatus, { error: "bad" });
       if (path.startsWith("/v8/management/config") && (opts.method || "GET") === "GET") return resp(200, cfg, { ETag: weakEtag ? 'W/"e1"' : '"e1"' });
       if (opts.method === "PUT") {
         // The core compares If-Match strongly: W/"e1" does not match "e1".
@@ -391,4 +391,43 @@ await run("minute refresh pauses while hidden, editing, focused or busy", { stor
   assert(calls.length === before, "refreshed while paused");
   handlers.tick(); handlers.tick(); await flush();
   assert(calls.length === before + 2, "expected one usage and config refresh");
+});
+
+const synced = new Date().toISOString();
+const priceData = (over = {}) => ({
+  models_dev: { enabled: true, synced_at: synced, models: 312 }, app: { enabled: true, found: true, models: 0 },
+  models: [
+    { model: "claude-opus-5-5", source: "models.dev", input: 4, output: 20, cache_read: 0.2, cache_write: 5, requests_7d: 9 },
+    { model: "gemini-4-hydrogen-high", source: "app", input: 1.5, output: 7.5, cache_read: 0.075, cache_write: 1.5, requests_7d: 4 },
+    { model: "mystery-model", source: "fallback", input: 1, output: 5, cache_read: 0.1, cache_write: 1.25, requests_7d: 1 },
+  ], ...over });
+await run("model prices show each source after the people list", { stored: MK, prices: priceData() }, async ({ ids }) => {
+  const t = ids.out.text;
+  for (const want of ["Model prices", "per million tokens", "Prices from models.dev, downloaded today at ", "EasyCLIProxyAPI's price table is empty.",
+    "1 model has no price and costs $1 input and $5 output per million tokens until models.dev lists it: mystery-model",
+    "$4 in, $20 out, $0.20 cache read, $5 cache write", "$1.50 in, $7.50 out, $0.075 cache read, $1.50 cache write", "EasyCLIProxyAPI", "No price found"])
+    assert(t.includes(want), "missing " + want);
+  const kids = ids.out.children, heading = kids.findIndex(n => n.text.startsWith("Model prices"));
+  assert(heading > kids.findIndex(n => n.className === "people") && heading === kids.length - 2, "prices not after the people list");
+  assert(ids.out.find(n => n.text === "No price found").className === "warn", "fallback not flagged");
+});
+await run("price errors, empty prices and missing app table", { stored: MK, prices: priceData({
+  models_dev: { enabled: true, models: 0, error: "models.dev: HTTP 502" }, app: { enabled: true, found: false, models: 0 }, models: [] }) }, async ({ ids }) => {
+  const t = ids.out.text;
+  for (const want of ["Prices from models.dev have not been downloaded yet.", "The last models.dev download failed: models.dev: HTTP 502",
+    "EasyCLIProxyAPI's price table was not found on this computer.", "No requests in the last 7 days."])
+    assert(t.includes(want), "missing " + want);
+});
+await run("price sync off, app prices in use, and no prices for teammates", { stored: MK, prices: priceData({
+  models_dev: { enabled: false, models: 0 }, app: { enabled: true, found: true, models: 1, error: "EasyCLIProxyAPI's price table could not be read" } }) }, async ({ ids }) => {
+  const t = ids.out.text;
+  assert(t.includes("Downloading prices from models.dev is off.") && t.includes("EasyCLIProxyAPI's price table sets 1 model.") &&
+    t.includes("could not be read"), "status lines");
+});
+await run("teammates never see model prices", { prices: priceData() }, async ({ ids }) => {
+  ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
+  assert(ids.who.textContent === "zoe" && !ids.out.text.includes("Model prices"), "teammate saw prices");
+});
+await run("older plugin responses without prices still render", { stored: MK }, async ({ ids }) => {
+  assert(ids.out.text.includes("People") && !ids.out.text.includes("Model prices"), "prices section without data");
 });

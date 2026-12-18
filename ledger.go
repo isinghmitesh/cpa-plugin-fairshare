@@ -264,6 +264,21 @@ func (l *ledger) costs15m(name string, now time.Time) []float64 {
 	return costs
 }
 
+// models counts requests per model over the window, for everyone.
+func (l *ledger) models(window time.Duration, now time.Time) map[string]int {
+	since := now.Add(-window).UnixMilli()
+	out := map[string]int{}
+	for _, evs := range l.events {
+		i := sort.Search(len(evs), func(i int) bool { return evs[i].T > since })
+		for _, e := range evs[i:] {
+			if e.T <= now.UnixMilli() {
+				out[e.Model]++
+			}
+		}
+	}
+	return out
+}
+
 // freesUpAt is when enough old usage leaves the window for spend to drop
 // below limit.
 func (l *ledger) freesUpAt(name string, window time.Duration, limit float64, now time.Time) time.Time {

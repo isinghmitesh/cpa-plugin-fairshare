@@ -4,7 +4,7 @@ Fair Share is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plug
 
 Each person has a name and a key. The plugin enforces these limits per person:
 
-- Dollar limits over the last 5 hours and the last 7 days, priced at API list prices.
+- Dollar limits over the last 5 hours and the last 7 days, priced at API list prices from your config, EasyCLIProxyAPI's price table or models.dev.
 - A cap on requests running at once.
 - A cap on requests started per minute.
 - An allowed-models list, written as globs such as `claude-*`.
@@ -135,11 +135,28 @@ plugins:
           models: ["claude-*"]
           max_concurrent: 2
           disabled: false
-      prices:               # optional, checked before the built-in table
+      prices:               # optional, wins over every other price source
         - {match: "claude-opus*", input: 5, output: 25, cache_read: 0.5, cache_write: 6.25}
+      price_sync: true      # download prices from models.dev, the default
+      app_prices_db: ""     # EasyCLIProxyAPI's usage.db, "" = the app's usual place, off = skip
 ```
 
-Keys must be at least 20 characters and unique. `data_file` takes an absolute path or one starting with `~/`. On Windows, `~/` is `%USERPROFILE%`. The core rejects a bad config and keeps the previous one active.
+Keys must be at least 20 characters and unique. `data_file` and `app_prices_db` take an absolute path or one starting with `~/`. On Windows, `~/` is `%USERPROFILE%`. The core rejects a bad config and keeps the previous one active.
+
+## Model prices
+
+Limits count dollars at API list prices, in US dollars per million tokens of input, output, cache reads and cache writes. Each model takes its price from the first of these that has it:
+
+1. `prices` in the plugin's config.
+2. EasyCLIProxyAPI's own price table, the `model_prices` table in the app's `usage.db`. The plugin opens it read-only and rereads it every 5 minutes. A row can set some prices and leave the rest to the next source.
+3. [models.dev](https://models.dev)'s public price list. The plugin downloads it each time it starts, so after every EasyCLIProxyAPI update, and again once a day. A request for a model with no price brings the next download forward, at most once an hour. The download sends no usage data. The plugin keeps the last download in `models-dev-prices.json` next to `data_file`, so prices survive a restart without a network.
+4. The plugin's built-in table, which ends with a catch-all of $1 input and $5 output per million tokens.
+
+Only the model makers' own prices count from models.dev: Anthropic, OpenAI, Google, xAI, DeepSeek, MiniMax, Moonshot AI, Z.ai and Mistral. Resellers listed there charge their own prices. Names match without case. A name also matches without a `provider/` prefix, and without effort suffixes such as `-high` or `-thinking`, so `gemini-4-hydrogen-high` takes the price of `gemini-4-hydrogen`. models.dev's long-context tiers are not used. A missing cache price counts as the input price.
+
+EasyCLIProxyAPI keeps `usage.db` in `~/Library/Application Support/com.cpa.gui/usage-records/` on a Mac, `%APPDATA%\com.cpa.gui\usage-records\` on Windows and `~/.local/share/com.cpa.gui/usage-records/` on Linux. To read it the plugin loads the SQLite library that comes with the system: `/usr/lib/libsqlite3.dylib`, `libsqlite3.so.0` or `winsqlite3.dll`. Without the app or the library, prices come from the other sources.
+
+A price applies to requests from then on. Past requests keep the cost they were charged. The admin page lists the models people used in the last 7 days with their prices and sources, and flags any model on the catch-all price.
 
 ## Endpoints
 
@@ -149,7 +166,7 @@ Keys must be at least 20 characters and unique. `data_file` takes an absolute pa
 | `/v0/resource/plugins/fairshare/me` | the person's key as `Authorization: Bearer` | That person's usage as JSON |
 | `/v0/resource/plugins/fairshare/setup.sh` | none, it holds no secrets | The Mac and Linux agent installer, with `public_url` and the `agy` models filled in |
 | `/v0/resource/plugins/fairshare/setup.ps1` | none, it holds no secrets | The same installer for Windows PowerShell |
-| `/v0/management/fairshare/usage` | management key | Everyone's usage as JSON |
+| `/v0/management/fairshare/usage` | management key | Everyone's usage, plus `prices`: the price sources' state and each model used in the last 7 days with its price and source |
 
 Both usage endpoints include a `series` array in each person's report. It has 31 buckets, oldest first. Each bucket contains `cost` in US dollars before rounding to cents and `requests` as a count. Each bucket spans `bucket_seconds` (600 seconds), excludes its start and includes its end. Buckets sit on 10-minute boundaries of Unix time. The last one ends at `series_end_ms` in Unix milliseconds, the next boundary after the moment of the request, so it is still filling. The series counts the same requests as `spend_5h`. That 5-hour window needs 31 buckets, so the oldest one is partial. Reports in one admin response share the same end time.
 
@@ -166,11 +183,11 @@ Each report includes `dollars_per_hour`, the current pace in US dollars before r
 | `frontend_auth` | Accepts team keys. The core records the caller as `fairshare:<name>`. |
 | `request.intercept_before` | Checks limits before the core picks an account. It receives no request body. |
 | `request.complete` | Frees the running-request slot. |
-| `usage.handle` | Prices each finished call and appends it to `data_file`. |
+| `usage.handle` | Prices each finished call (see [Model prices](#model-prices)) and appends it to `data_file`. |
 
 The usage file keeps 7 days of events. The plugin rewrites it when it loads and after every 1000 events. If the plugin ever errors on a request, the core skips the plugin and lets the request through, so a plugin bug can't block other users.
 
-The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It starts no goroutines and makes no network connections. The usage page loads no external scripts. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+The plugin uses the Go standard library plus `gopkg.in/yaml.v3`, and the system's SQLite library when present. It runs one background loop for prices. Its only network connection is the models.dev download, which `price_sync: false` turns off. The usage page loads no external scripts. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 
 ## Building and testing
 
