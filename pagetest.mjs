@@ -2,12 +2,16 @@ import fs from "node:fs";
 const src = fs.readFileSync(process.argv[2], "utf8");
 const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>"));
 
+// The element that last took focus.
+let focused = null;
 class Node_ {
   constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.hidden = false; this.textContent = ""; this.listeners = {}; this.parent = null; }
   setAttribute(name, value) { this[name] = String(value); }
   scrollIntoView() {}
-  focus() {}
+  focus() { focused = this; }
   select() {}
+  showModal() { this.open = true; }
+  close() { if (!this.open) return; this.open = false; this.listeners.close?.({}); }
   getBoundingClientRect() { return { left: 10, width: 240 }; }
   append(...ks) { for (const k of ks) { const n = typeof k === "string" ? Object.assign(new Node_("#text"), { textContent: k }) : k; n.parent = this; this.children.push(n); } }
   prepend(...ks) { const old = this.children; this.children = []; this.append(...ks); this.children.push(...old); }
@@ -20,7 +24,7 @@ class Node_ {
 }
 function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
   const ids = {};
-  for (const id of ["signin", "key", "admin", "msg", "out", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
+  for (const id of ["signin", "key", "admin", "msg", "out", "editor", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
   const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }], ...(publicURL ? { public_url: publicURL, agy_model: "Gemini 4 Hydrogen (High)" } : {}) };
   const store = { ...(stored === undefined ? {} : { "cli-proxy-auth": stored }), ...prefs };
@@ -33,9 +37,7 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", w
     matchMedia: () => media,
     document: {
       documentElement: new Node_("html"),
-      querySelector: s => {
-        if (s.startsWith("#out details")) return ids.out.find(n => n.className === "edit" && n.open || n.className === "form" && !n.hidden || s.includes(".limitedit") && n.className === "limitedit");
-        const id = s.slice(1); if (ids[id]) return ids[id]; return ids.out.find(n => n.id === id); },
+      querySelector: s => { const id = s.slice(1); if (ids[id]) return ids[id]; return ids.out.find(n => n.id === id); },
       createElement: tag => new Node_(tag),
       createElementNS: (ns, tag) => new Node_(tag),
     },
@@ -63,6 +65,7 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", w
   return { env, ids, calls, handlers, cfg, store, media, copied };
 }
 async function run(name, opts, check) {
+  focused = null;
   const ctx = makeEnv(opts), { env } = ctx;
   const fn = new Function(...Object.keys(env), js + "\n;return { addUser, refresh, invalid, stateOf, level, saveDefaults };");
   const api = fn(...Object.values(env));
@@ -73,10 +76,24 @@ async function run(name, opts, check) {
 const assert = (c, m) => { if (!c) throw new Error(m); };
 const MK = JSON.stringify({ state: { managementKey: "mgmt-key-123" }, version: 0 });
 
+const flush = () => new Promise(r => setImmediate(r));
+const button = (ids, label) => ids.out.find(n => n.tagName === "button" && n.text === label);
+// The dialog: what is in it while open, a box by its label, and the ways to close it.
+const inDlg = (ids, pred) => ids.editor.open ? ids.editor.find(pred) : null;
+const dlgButton = (ids, label) => inDlg(ids, n => n.tagName === "button" && n.text === label);
+const dlgLabel = (ids, label) => inDlg(ids, n => n.tagName === "label" && n.children[0]?.text === label);
+const dlgBox = (ids, label) => dlgLabel(ids, label)?.children[1];
+const dlgError = (ids, label) => dlgLabel(ids, label)?.children.find(c => c.className === "error").textContent;
+const alertText = ids => inDlg(ids, n => n.className === "alert")?.textContent;
+const submit = ids => ids.editor.find(n => n.tagName === "form").onsubmit({ preventDefault() {} });
+// A browser fires cancel on Escape and closes the dialog unless a handler stops it.
+const escape = ids => { let stop = false; ids.editor.listeners.cancel({ preventDefault() { stop = true; } }); if (!stop) ids.editor.close(); };
+const puts = calls => calls.filter(c => c.method === "PUT").length;
+
 await run("app key signs in as admin", { stored: MK, publicURL: "https://host.example.ts.net/" }, async ({ ids, calls, api }) => {
   assert(calls[0]?.path === "/v0/management/fairshare/usage" && calls[0].auth === "Bearer mgmt-key-123", "first call " + JSON.stringify(calls[0]));
   assert(ids.signin.hidden === true, "sign-in form should be hidden");
-  assert(ids.out.text.includes("7d limit"), "admin columns missing");
+  assert(ids.out.text.includes("Last 7 days") && button(ids, "Edit")?.ariaLabel === "Edit alice", "admin columns missing");
   await api.addUser("carol");
   const t = ids.out.text;
   assert(t.includes("ANTHROPIC_BASE_URL=https://host.example.ts.net\n"), "base url not public_url: " + t.slice(t.indexOf("Claude"), t.indexOf("Claude") + 120));
@@ -144,16 +161,17 @@ await run("no panel use shows no panel hint", {}, async ({ ids }) => {
   assert(!ids.msg.textContent && !ids.admin.checked, "unexpected hint or Admin tick for a teammate");
 });
 
-await run("a fractional max running is refused before saving", { stored: MK }, async ({ ids, calls }) => {
-  const details = ids.out.find(n => n.tagName === "details" && n.className === "edit");
-  const inputs = details.children[1].children.map(label => label.children[1]);
-  inputs[2].value = "1.5";
-  await details.find(n => n.tagName === "button" && n.textContent === "Save").onclick();
-  assert(!calls.some(c => c.method === "PUT"), "saved anyway");
-  assert(ids.msg.className === "err" && ids.msg.textContent.includes("Max running must be a whole number"), "message: " + ids.msg.textContent);
-  inputs[2].value = "2"; inputs[0].value = "25";
-  await details.find(n => n.tagName === "button" && n.textContent === "Save").onclick();
-  assert(calls.some(c => c.method === "PUT"), "valid values not saved");
+await run("a fractional max running is refused before saving", { stored: MK }, async ({ ids, calls, cfg }) => {
+  button(ids, "Edit").onclick();
+  const running = () => dlgBox(ids, "Max running requests");
+  running().value = "1.5";
+  await submit(ids);
+  assert(!puts(calls) && ids.editor.open, "saved anyway");
+  assert(dlgError(ids, "Max running requests") === "Enter a whole number, 0 or more." && running()["aria-invalid"] === "true", "field error: " + dlgError(ids, "Max running requests"));
+  assert(focused === running() && !ids.msg.textContent, "focus not on the wrong box, or the error went behind the dialog");
+  running().value = "2"; dlgBox(ids, "5-hour limit ($)").value = "25";
+  await submit(ids);
+  assert(puts(calls) === 1 && !ids.editor.open && cfg.users[0].max_concurrent === 2 && cfg.users[0].limit_5h === 25, "valid values not saved");
 });
 await run("weak ETag from Cloudflare still saves", { stored: MK, weakEtag: true }, async ({ ids, calls, api }) => {
   await api.addUser("erin");
@@ -171,8 +189,6 @@ await run("name with a space gets a message", { stored: MK }, async ({ ids, call
   assert(!calls.some(c => c.method === "PUT"), "should not save");
 });
 
-const flush = () => new Promise(r => setImmediate(r));
-const button = (ids, label) => ids.out.find(n => n.tagName === "button" && n.text === label);
 const byTag = (ids, tag) => ids.out.find(n => n.tagName === tag);
 const seriesUser = (name, multiplier) => ({
   name, as_of_ms: 1700000250000, costs_15m: Array(97).fill(multiplier), series_end_ms: 1700000400000, bucket_seconds: 600,
@@ -349,21 +365,53 @@ await run("manual admin sign-in and copy commands after refresh", {}, async ({ i
   ids.key.value = "test-admin"; ids.admin.checked = true; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
   assert(ids.who.textContent === "Admin", "manual sign-in failed");
   button(ids, "+ Add person").onclick();
-  await api.addUser("sam"); await api.refresh();
+  dlgBox(ids, "Name").value = "sam";
+  await submit(ids); await api.refresh();
   for (const title of ["Copy Mac or Linux command", "Copy Windows command"]) await ids.out.find(n => n.ariaLabel === title).onclick();
   assert(copied[0].includes("FAIRSHARE_KEY=sk-team-") && copied[1].includes(" -Key sk-team-"), "copy after refresh");
 });
-await run("disable, enable and confirm removal", { stored: MK }, async ({ ids, cfg }) => {
-  await button(ids, "Disable").onclick();
-  assert(cfg.users[0].disabled && ids.out.text.includes("Disabled"), "disable failed");
-  await button(ids, "Enable").onclick();
+await run("disable, enable and remove from the dialog", { stored: MK }, async ({ ids, cfg, calls }) => {
+  const enabled = () => inDlg(ids, n => n.type === "checkbox");
+  button(ids, "Edit").onclick();
+  assert(enabled().checked === true, "key should start enabled");
+  enabled().checked = false;
+  await submit(ids);
+  assert(cfg.users[0].disabled && ids.out.text.includes("Disabled") && !ids.editor.open, "disable failed");
+  button(ids, "Edit").onclick();
+  assert(enabled().checked === false, "dialog lost the disabled state");
+  enabled().checked = true;
+  await submit(ids);
   assert(!cfg.users[0].disabled, "enable failed");
-  button(ids, "Remove").onclick(); await flush();
-  assert(cfg.users.length === 0, "remove failed");
+
+  button(ids, "Edit").onclick();
+  dlgBox(ids, "5-hour limit ($)").value = "55";
+  const before = puts(calls);
+  dlgButton(ids, "Remove person").onclick();
+  assert(ids.editor.text.includes("Remove alice?") && focused === dlgButton(ids, "Back"), "no confirmation, or focus not on Back");
+  dlgButton(ids, "Back").onclick();
+  assert(dlgBox(ids, "5-hour limit ($)")?.value === "55" && focused === dlgButton(ids, "Remove person"), "Back lost the edits");
+  dlgButton(ids, "Remove person").onclick();
+  await dlgButton(ids, "Remove alice").onclick();
+  assert(cfg.users.length === 0 && !ids.editor.open && ids.msg.textContent === "alice removed.", "remove failed");
+  assert(puts(calls) === before + 1 && focused === button(ids, "+ Add person"), "remove saved the edits too, or focus was lost");
 });
-await run("cancel removal", { stored: MK, accepted: false }, async ({ ids, calls }) => {
-  button(ids, "Remove").onclick(); await flush();
-  assert(!calls.some(c => c.method === "PUT"), "removed without confirmation");
+await run("Escape, Cancel, close and the backdrop never save", { stored: MK }, async ({ ids, calls }) => {
+  const seven = () => ids.out.find(n => n.className === "limit" && n.ariaLabel.startsWith("Change alice's 7d limit"));
+  seven().onclick(); dlgBox(ids, "7-day limit ($)").value = "999"; escape(ids);
+  assert(!ids.editor.open && focused === seven(), "Escape should close and return focus");
+  seven().onclick(); dlgBox(ids, "7-day limit ($)").value = "999"; dlgButton(ids, "Cancel").onclick();
+  assert(!ids.editor.open, "Cancel should close");
+  seven().onclick(); dlgBox(ids, "7-day limit ($)").value = "999"; inDlg(ids, n => n.ariaLabel === "Close").onclick();
+  assert(!ids.editor.open, "the close button should close");
+  seven().onclick(); dlgBox(ids, "7-day limit ($)").value = "999";
+  ids.editor.listeners.click({ target: ids.editor });
+  assert(ids.editor.open, "a backdrop click dropped typed changes");
+  ids.editor.listeners.click({ target: dlgBox(ids, "7-day limit ($)") });
+  assert(ids.editor.open, "a click inside closed the dialog");
+  dlgBox(ids, "7-day limit ($)").value = "";
+  ids.editor.listeners.click({ target: ids.editor });
+  assert(!ids.editor.open && !ids.editor.children.length, "a backdrop click should close an unchanged dialog and empty it");
+  assert(!puts(calls), "something was saved");
 });
 await run("validate limits and save defaults", { stored: MK }, async ({ api, cfg, calls }) => {
   for (const nums of [[-1,0,0,0], [0,-1,0,0], [0,0,-1,0], [0,0,0,-1], [0,0,0,1.5]]) await api.saveDefaults(...nums);
@@ -372,68 +420,111 @@ await run("validate limits and save defaults", { stored: MK }, async ({ api, cfg
   assert(cfg.limit_5h === 1.25 && cfg.limit_7d === 10 && cfg.max_concurrent === 0 && cfg.rpm === 5, "defaults not saved");
 });
 const limitButton = (ids, label) => ids.out.find(n => n.tagName === "button" && n.className === "limit" && n.ariaLabel.startsWith(label));
-const limitBox = ids => ids.out.find(n => n.tagName === "input" && n.className === "limit");
-const enter = box => box.onkeydown({ key: "Enter", preventDefault() {} });
-const editorButton = (ids, label) => ids.out.find(n => n.className === "limitedit").find(n => n.tagName === "button" && n.textContent === label);
-await run("click a dollar limit, then Save or Enter to change it", { stored: MK }, async ({ ids, cfg, calls }) => {
-  const puts = () => calls.filter(c => c.method === "PUT").length;
+await run("a dollar limit opens the dialog at that limit", { stored: MK }, async ({ ids, cfg, calls }) => {
   const five = limitButton(ids, "Change alice's 5h limit");
-  assert(five?.textContent === "of $40" && five.ariaLabel === "Change alice's 5h limit, now $40", "5h button " + five?.textContent);
+  assert(five?.textContent === "of $40" && five.ariaLabel === "Change alice's 5h limit, now $40" && five.ariaHasPopup === "dialog", "5h button " + five?.textContent);
   five.onclick();
-  assert(limitBox(ids)?.value === 40 && !limitButton(ids, "Change alice's 5h limit"), "box should replace the button, filled with the team default");
-  assert(editorButton(ids, "Save") && editorButton(ids, "Cancel"), "Save and Cancel missing");
-  await editorButton(ids, "Save").onclick();
-  assert(puts() === 0 && limitButton(ids, "Change alice's 5h limit") && !limitBox(ids), "unchanged value saved or box left open");
+  const box = () => dlgBox(ids, "5-hour limit ($)");
+  assert(ids.editor.open && ids.editor.text.includes("Edit alice") && focused === box(), "dialog not open at the 5h box");
+  assert(!box().value && box().placeholder === "Team default", "a limit alice inherits should start empty");
+  assert(ids.editor.text.includes("Team default: $40") && ids.editor.text.includes("Team default: $400") && ids.editor.text.includes("Team default: no limit"), "team defaults not shown");
+  await submit(ids);
+  assert(!puts(calls) && !ids.editor.open, "an unchanged form saved or stayed open");
 
   limitButton(ids, "Change alice's 5h limit").onclick();
-  limitBox(ids).value = "120";
-  assert(!limitBox(ids).onblur, "leaving the box must not save");
-  await editorButton(ids, "Save").onclick();
+  box().value = "120";
+  await submit(ids);
   assert(cfg.users[0].limit_5h === 120 && cfg.limit_5h === 40, "own limit not saved: " + JSON.stringify(cfg.users[0]));
-  assert(ids.msg.className === "ok" && ids.msg.textContent === "alice's 5h limit is now $120.", "message: " + ids.msg.textContent);
-  assert(!limitBox(ids), "box should close after a save");
+  assert(!["limit_7d", "max_concurrent", "rpm", "disabled"].some(f => f in cfg.users[0]), "untouched limits got overrides: " + JSON.stringify(cfg.users[0]));
+  assert(ids.msg.className === "ok" && ids.msg.textContent === "Saved alice." && !ids.editor.open, "message: " + ids.msg.textContent);
+  assert(focused === limitButton(ids, "Change alice's 5h limit"), "focus did not go back to the redrawn limit");
 
   limitButton(ids, "Change alice's 5h limit").onclick();
-  assert(limitBox(ids).value === 120, "box should show the person's own limit");
-  limitBox(ids).value = "";
-  await enter(limitBox(ids));
-  assert(!("limit_5h" in cfg.users[0]) && ids.msg.textContent === "alice now uses the team 5h limit.", "clearing did not restore the default");
+  assert(box().value === 120, "box should show alice's own limit");
+  box().value = "";
+  await submit(ids);
+  assert(!("limit_5h" in cfg.users[0]), "clearing did not restore the team default");
 
-  const before = puts();
-  limitButton(ids, "Change alice's 7d limit").onclick();
-  limitBox(ids).value = "999";
-  limitBox(ids).onkeydown({ key: "Escape", preventDefault() {} });
-  assert(puts() === before && !limitBox(ids) && limitButton(ids, "Change alice's 7d limit"), "Escape should cancel");
-  limitButton(ids, "Change alice's 7d limit").onclick();
-  limitBox(ids).value = "999";
-  editorButton(ids, "Cancel").onclick();
-  assert(puts() === before && !limitBox(ids) && limitButton(ids, "Change alice's 7d limit"), "Cancel should close without saving");
-
-  limitButton(ids, "Change alice's 7d limit").onclick();
-  limitBox(ids).value = "-5";
-  await editorButton(ids, "Save").onclick();
-  assert(puts() === before && ids.msg.className === "err" && ids.msg.textContent.includes("7d limit must be a number"), "negative saved: " + ids.msg.textContent);
-  assert(limitBox(ids)?.value === "-5" && !limitBox(ids).disabled, "a refused amount should stay in the box to fix");
-
-  limitBox(ids).value = "0";
-  await editorButton(ids, "Save").onclick();
-  assert(cfg.users[0].limit_7d === 0 && ids.msg.textContent === "alice now has no 7d limit.", "zero should mean no limit for alice");
-});
-await run("a failed save keeps the box open for another try", { stored: MK, putStatus: 500 }, async ({ ids }) => {
   limitButton(ids, "Change alice's 5h limit").onclick();
-  limitBox(ids).value = "75";
-  await editorButton(ids, "Save").onclick();
-  assert(ids.msg.className === "err" && ids.msg.textContent.startsWith("Save failed: HTTP 500"), "message: " + ids.msg.textContent);
-  assert(limitBox(ids)?.value === "75" && !limitBox(ids).disabled && !editorButton(ids, "Save").disabled, "box closed or still locked");
+  box().value = "40";
+  await submit(ids);
+  assert(cfg.users[0].limit_5h === 40, "an own limit equal to the default should stay alice's own");
+
+  const before = puts(calls);
+  limitButton(ids, "Change alice's 7d limit").onclick();
+  const seven = () => dlgBox(ids, "7-day limit ($)");
+  assert(focused === seven(), "the 7d limit should open at the 7d box");
+  seven().value = "-5";
+  await submit(ids);
+  assert(puts(calls) === before && ids.editor.open && dlgError(ids, "7-day limit ($)") === "Enter an amount, 0 or more.", "negative saved");
+  assert(seven().value === "-5", "a refused amount should stay in the box to fix");
+  seven().value = "0";
+  await submit(ids);
+  assert(cfg.users[0].limit_7d === 0 && dlgError(ids, "7-day limit ($)") === undefined, "zero should mean no limit for alice");
 });
-await run("minute refresh waits while a limit box is open", { stored: MK }, async ({ ids, calls, handlers }) => {
+await run("a failed save keeps the dialog open for another try", { stored: MK, putStatus: 500 }, async ({ ids }) => {
+  limitButton(ids, "Change alice's 5h limit").onclick();
+  dlgBox(ids, "5-hour limit ($)").value = "75";
+  await submit(ids);
+  assert(ids.editor.open && alertText(ids).startsWith("Save failed: HTTP 500") && !ids.msg.textContent.includes("Save failed"), "alert: " + alertText(ids));
+  assert(dlgBox(ids, "5-hour limit ($)").value === "75" && !inDlg(ids, n => n.tagName === "fieldset").disabled, "edits lost or still locked");
+  assert(!dlgButton(ids, "Save").disabled && focused === dlgButton(ids, "Save"), "Save still locked");
+});
+await run("a conflict keeps the dialog and its edits", { stored: MK, conflict: true }, async ({ ids }) => {
+  limitButton(ids, "Change alice's 5h limit").onclick();
+  dlgBox(ids, "5-hour limit ($)").value = "75";
+  await submit(ids);
+  assert(ids.editor.open && alertText(ids).includes("changed somewhere else") && dlgBox(ids, "5-hour limit ($)").value === "75", "alert: " + alertText(ids));
+});
+await run("a second Save or Escape while saving does nothing", { stored: MK }, async ({ ids, calls }) => {
+  button(ids, "Edit").onclick();
+  dlgBox(ids, "5-hour limit ($)").value = "75";
+  const first = submit(ids), second = submit(ids);
+  assert(dlgButton(ids, "Saving...")?.disabled, "Save not locked while saving");
+  escape(ids);
+  assert(ids.editor.open, "Escape closed the dialog mid-save");
+  await first; await second;
+  assert(puts(calls) === 1 && !ids.editor.open, "saved twice, or stayed open");
+});
+await run("minute refresh waits while the dialog is open", { stored: MK }, async ({ ids, calls, handlers }) => {
   const before = calls.length;
   limitButton(ids, "Change alice's 5h limit").onclick();
   handlers.tick();
-  assert(calls.length === before && limitBox(ids), "refreshed and dropped the open box");
-  editorButton(ids, "Cancel").onclick();
+  assert(calls.length === before && ids.editor.open, "refreshed under the dialog");
+  dlgButton(ids, "Cancel").onclick();
   handlers.tick(); await flush();
   assert(calls.length > before, "refresh did not resume after Cancel");
+});
+await run("team defaults in the dialog", { stored: MK }, async ({ ids, cfg, calls }) => {
+  button(ids, "Defaults").onclick();
+  const rpm = () => dlgBox(ids, "Requests per minute");
+  assert(ids.editor.text.includes("Team defaults") && dlgBox(ids, "5-hour limit ($)").value === 40 && dlgBox(ids, "7-day limit ($)").value === 400 && !rpm().value, "defaults not filled");
+  assert(focused === dlgBox(ids, "5-hour limit ($)"), "focus");
+  rpm().value = "1.5";
+  await submit(ids);
+  assert(!puts(calls) && dlgError(ids, "Requests per minute") === "Enter a whole number, 0 or more.", "a fraction was accepted");
+  rpm().value = "5";
+  await submit(ids);
+  assert(cfg.rpm === 5 && cfg.limit_5h === 40 && !ids.editor.open && ids.msg.textContent === "Defaults saved.", "defaults not saved");
+  assert(focused === button(ids, "Defaults"), "focus did not go back to Defaults");
+});
+await run("add a person from the dialog", { stored: MK }, async ({ ids, calls }) => {
+  button(ids, "+ Add person").onclick();
+  const name = () => dlgBox(ids, "Name");
+  assert(focused === name(), "name not focused");
+  await submit(ids);
+  assert(ids.editor.open && dlgError(ids, "Name") === "Enter a name." && !puts(calls), "empty name");
+  name().value = "John Doe";
+  await submit(ids);
+  assert(ids.editor.open && alertText(ids).includes("letters") && !puts(calls), "bad name: " + alertText(ids));
+  name().value = "sam";
+  await submit(ids);
+  assert(!ids.editor.open && ids.out.text.includes("Added sam") && focused?.className === "card newkey", "person not added, or focus not on the new key");
+});
+await run("signing out closes the dialog", { stored: MK }, async ({ ids }) => {
+  button(ids, "Edit").onclick();
+  ids.signout.listeners.click();
+  assert(!ids.editor.open && !ids.signin.hidden, "dialog left open after sign-out");
 });
 await run("a person without a limit shows no limit as the button", { stored: MK, users: [{ ...seriesUser("alice", 1), limit_5h: 0 }] }, async ({ ids }) => {
   const five = limitButton(ids, "Change alice's 5h limit");
@@ -461,12 +552,12 @@ await run("panel theme and system changes", {}, async ({ env, store, handlers, m
   assert(current() === "dark", "OS change ignored");
 });
 await run("minute refresh pauses while hidden, editing, focused or busy", { stored: MK }, async ({ ids, calls, handlers, env }) => {
-  const doc = env.document, edit = byTag(ids, "details"), before = calls.length;
+  const doc = env.document, before = calls.length;
   assert(handlers.delay === 60000, "wrong refresh interval");
   doc.hidden = true; handlers.tick(); doc.hidden = false;
   doc.activeElement = { tagName: "INPUT" }; handlers.tick(); doc.activeElement = null;
-  edit.open = true; handlers.tick(); edit.open = false;
-  button(ids, "Defaults").onclick(); handlers.tick(); button(ids, "Defaults").onclick();
+  button(ids, "Defaults").onclick(); handlers.tick(); dlgButton(ids, "Cancel").onclick();
+  button(ids, "+ Add person").onclick(); handlers.tick(); escape(ids);
   assert(calls.length === before, "refreshed while paused");
   handlers.tick(); handlers.tick(); await flush();
   assert(calls.length === before + 2, "expected one usage and config refresh");
