@@ -266,10 +266,10 @@ func TestUsagePageVersion(t *testing.T) {
 }
 
 func TestSidebarEntry(t *testing.T) {
+	// EasyCLIProxyAPI drops logos that are not http or https URLs.
 	logo, _ := registration(maxSchema)["metadata"].(map[string]any)["Logo"].(string)
-	svg, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(logo, "data:image/svg+xml;base64,"))
-	if !strings.HasPrefix(logo, "data:image/svg+xml;base64,") || err != nil || !strings.Contains(string(svg), markPath) {
-		t.Errorf("logo is not the mark as an SVG data URI: %q", logo)
+	if logo != logoURL || !strings.HasPrefix(logo, "https://") {
+		t.Errorf("logo should be %s, got %q", logoURL, logo)
 	}
 	// The core HTML-escapes the logo before the Management Center sees it.
 	if html.EscapeString(logo) != logo {
@@ -284,16 +284,15 @@ func TestSidebarEntry(t *testing.T) {
 	}
 }
 
-// The plugin store shows logo.svg before install, and the sidebar shows the
-// plugin's own logo after it, so both must be the same picture.
+// The plugin store shows the registry logo before install and the plugin's own
+// logo after it. Both are logo.svg, which draws the usage page's mark.
 func TestStoreLogo(t *testing.T) {
 	file, err := os.ReadFile("logo.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	svg, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(logoURI, "data:image/svg+xml;base64,"))
-	if strings.TrimSpace(string(file)) != string(svg) {
-		t.Errorf("logo.svg differs from the plugin's logo:\n%s\n%s", file, svg)
+	if !strings.Contains(string(file), `<path d="`+markPath+`"/>`) {
+		t.Errorf("logo.svg does not draw the mark:\n%s", file)
 	}
 	raw, err := os.ReadFile("registry.json")
 	if err != nil {
@@ -303,9 +302,8 @@ func TestStoreLogo(t *testing.T) {
 	if err := json.Unmarshal(raw, &reg); err != nil {
 		t.Fatal(err)
 	}
-	want := "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/logo.svg"
-	if len(reg.Plugins) != 1 || reg.Plugins[0].ID != pluginID || reg.Plugins[0].Logo != want {
-		t.Errorf("registry entry should be %s with logo %s: %+v", pluginID, want, reg.Plugins)
+	if len(reg.Plugins) != 1 || reg.Plugins[0].ID != pluginID || reg.Plugins[0].Logo != logoURL {
+		t.Errorf("registry entry should be %s with logo %s: %+v", pluginID, logoURL, reg.Plugins)
 	}
 }
 

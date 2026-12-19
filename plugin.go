@@ -2,7 +2,6 @@ package main
 
 import (
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -23,12 +22,11 @@ var pluginVersion = "0.0.0-dev"
 // usagePageHTML is the usage page with the mark and this build's version in its header.
 var usagePageHTML = []byte(strings.NewReplacer("{{mark}}", markPath, "{{version}}", html.EscapeString(pluginVersion)).Replace(usagePage))
 
-// logoURI is the mark in the usage page's light and dark accent colors.
-// The Management Center shows it beside the plugin's sidebar entry.
-var logoURI = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22">`+
-		`<style>path{fill:#514ad6}@media (prefers-color-scheme:dark){path{fill:#a49aff}}</style>`+
-		`<path d="`+markPath+`"/></svg>`))
+// logoURL is logo.svg, the mark in the usage page's light and dark accent
+// colors. The store entry in registry.json points at the same file.
+// EasyCLIProxyAPI only loads http and https logo URLs. It drops a data: URI,
+// so the logo has to be a link, not the SVG itself.
+const logoURL = "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/logo.svg"
 
 const (
 	pluginID       = "fairshare"
@@ -142,7 +140,7 @@ func registration(schema uint32) map[string]any {
 			"Name":    "Fair Share",
 			"Version": pluginVersion,
 			"Author":  "isinghmitesh",
-			"Logo":    logoURI,
+			"Logo":    logoURL,
 			// The core only displays this. Store installs and updates come
 			// from the registry entry, not from here.
 			"GitHubRepository": "https://github.com/isinghmitesh/cpa-plugin-fairshare",

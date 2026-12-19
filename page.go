@@ -55,15 +55,16 @@ const usagePage = `<!doctype html>
   button:hover, summary:hover, select:hover { background: var(--soft); }
   button.primary { color: var(--bg); background: var(--text); border-color: var(--text); }
   button.primary:hover { opacity: .88; }
-  button.danger { color: var(--bad); margin-left: auto; }
+  button.danger { color: var(--bg); background: var(--bad); border-color: var(--bad); }
+  button.danger:hover { background: var(--bad); opacity: .88; }
   button.slim { min-height: 30px; padding: 0 9px; }
   #signout, summary { border-color: transparent; }
   input:not([type=checkbox]):not([type=range]) { font: inherit; font-size: 16px; min-height: 40px; width: 100%; min-width: 0;
     padding: 0 10px; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg); color: var(--text); }
   input::placeholder { color: var(--muted); }
   :focus-visible, .charts:focus-within { outline: 2px solid var(--ink); outline-offset: 3px; }
-  .card, .overview, .people, .form { border: 1px solid var(--line); border-radius: 10px; }
-  .card, .form { padding: 18px; }
+  .card, .overview, .people { border: 1px solid var(--line); border-radius: 10px; }
+  .card { padding: 18px; }
   #msg { margin: 12px 0; padding: 10px 12px; border-radius: 6px; background: var(--soft); }
   #msg.err { color: var(--bad); }
   #msg.ok { color: var(--ok); }
@@ -149,10 +150,6 @@ const usagePage = `<!doctype html>
   .meter .limit { min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted); font-size: inherit;
     font-weight: 400; text-decoration: underline dashed var(--edge); text-underline-offset: 3px; }
   .meter .limit:hover { background: none; color: var(--text); text-decoration-color: currentColor; }
-  .meter input.limit { width: 7ch; min-height: 26px; padding: 0 6px; font-size: 13px; text-align: right; text-decoration: none; appearance: textfield; }
-  .meter input.limit::-webkit-inner-spin-button, .meter input.limit::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-  .meter .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 6px; }
-  .meter .actions button { flex: none; white-space: nowrap; overflow-wrap: normal; min-height: 28px; padding: 0 8px; }
   .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 6px; }
   .bar i { display: block; height: 100%; background: var(--ok); }
   .bar i.warn { background: #db911b; } .bar i.full { background: var(--bad); }
@@ -162,16 +159,34 @@ const usagePage = `<!doctype html>
   summary::-webkit-details-marker { display: none; }
   summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
   details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
-  details.edit > summary { position: absolute; top: 21px; right: 10px; }
-  details.edit[open], .form { padding: 14px 18px 18px; background: var(--soft); }
-  details.edit[open] > summary { background: var(--soft); }
-  .person:last-child details.edit { border-radius: 0 0 10px 10px; }
-  .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
-  .fields label { display: grid; gap: 4px; }
-  .form, .newkey { margin-bottom: 14px; }
-  .form h3, .newkey > p { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
-  .form .row { max-width: 500px; }
-  .form .hint { margin: 8px 0; }
+  .person > .edit { position: absolute; top: 21px; right: 10px; border-color: transparent; }
+  .newkey { margin-bottom: 14px; }
+  .newkey > p { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+
+  /* One dialog edits a person, the team defaults or adds a person. */
+  dialog { width: min(480px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; overflow: auto; overscroll-behavior: contain;
+    border: 1px solid var(--edge); border-radius: 12px; background: var(--bg); color: var(--text); box-shadow: 0 24px 60px #00000038; }
+  [data-embedded] dialog { max-height: calc(100% - 168px); }
+  dialog::backdrop { background: #10121880; }
+  [data-theme=dark] dialog::backdrop { background: #000000b3; }
+  .dlg { display: grid; gap: 16px; padding: 20px 22px 22px; }
+  .dlg header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .dlg h2 { font-size: 17px; }
+  .dlg .x { flex: none; width: 32px; min-height: 32px; padding: 0; margin: -6px -10px 0 0; border-color: transparent; color: var(--muted); font-size: 20px; line-height: 1; }
+  .dlg fieldset { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+  .dlg label:not(.check) { display: grid; gap: 5px; align-content: start; color: var(--text); font-weight: 500; }
+  .help, .error { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .error { color: var(--bad); }
+  .error:empty, .alert:empty { display: none; }
+  input[aria-invalid=true] { border-color: var(--bad); }
+  .access { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .access .check { align-items: flex-start; color: var(--text); font-weight: 500; }
+  .access .check input { margin-top: 1px; flex: none; }
+  .access .help { display: block; margin-top: 2px; }
+  button.remove { flex: none; margin-right: -11px; border-color: transparent; color: var(--bad); }
+  .alert { padding: 9px 11px; border-radius: 6px; background: var(--soft); color: var(--bad); font-size: 13px; }
+  .dlg footer { display: flex; justify-content: flex-end; gap: 8px; }
   .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
   .setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .setup .hint, .more { grid-column: 1/-1; }
@@ -223,10 +238,7 @@ const usagePage = `<!doctype html>
     .person .day b { display: block; font-weight: 400; }
     .person .trace { height: 55px; }
     .day .axis { font-size: 11px; }
-    details.edit > summary { top: 14px; }
-    .meter input.limit { font-size: 16px; }
-    .meter .actions { justify-content: flex-start; }
-    .meter .actions button { min-height: 36px; padding: 0 12px; }
+    .person > .edit { top: 14px; }
     .price { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
     .price span:last-child { grid-column: 1/-1; }
     .top { flex-wrap: wrap; padding: 10px 0; gap: 0; }
@@ -237,7 +249,6 @@ const usagePage = `<!doctype html>
     .charts { padding-block: 12px; }
     .plot { margin-left: 46px; height: 65px; }
     .plot.volume { height: 43px; }
-    .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .labels, .bar.none { display: none; }
     .person:first-of-type { border: 0; }
     .columns:not(.labels) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px; gap: 10px 16px; }
@@ -254,7 +265,14 @@ const usagePage = `<!doctype html>
     .heading h1 { font-size: 22px; }
     button, select, summary, button.slim { min-height: 38px; }
     .period button { min-height: 34px; }
-    .card, details.edit[open], .form { padding: 12px; }
+    .card { padding: 12px; }
+  }
+  @media (max-width: 480px) {
+    .dlg { padding: 16px; }
+    .fields { grid-template-columns: minmax(0, 1fr); }
+    .access { flex-wrap: wrap; }
+    button.remove { margin: 0 0 0 -11px; }
+    .dlg footer button { flex: 1; }
   }
   @media (max-width: 540px) {
     .top { row-gap: 6px; }
@@ -275,8 +293,6 @@ const usagePage = `<!doctype html>
     button, select { padding-inline: 8px; }
     .meter, .muted, .hint { font-size: 12px; }
     .charts { padding-inline: 10px; }
-    .form .row { flex-wrap: wrap; }
-    .form .row input { flex-basis: 100%; }
   }
 </style>
 </head>
@@ -309,6 +325,7 @@ const usagePage = `<!doctype html>
 </form>
 <p id="msg" role="status" class="muted"></p>
 <div id="out"></div>
+<dialog id="editor" aria-labelledby="editor-title"></dialog>
 </main>
 
 <script>
@@ -322,7 +339,16 @@ let pricesOpen = false;
 try { pricesOpen = localStorage.getItem(PRICES_OPEN) === "1"; } catch (e) {}
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) e.append(k); return e; };
+// One dialog edits a person, the team defaults or adds a person. It sits
+// outside #out, so a refresh that redraws the list leaves it open.
+const editor = $("#editor");
+let saving = false, changed = () => false, alertBox = null, opener = "";
+// The buttons that open the dialog, by name. A save redraws the list, so focus
+// goes back to the new copy of the button that opened the dialog.
+let openers = new Map();
 const msg = (t, cls = "muted") => {
+  // The page's message line is behind the open dialog, so errors go inside it.
+  if (cls === "err" && alertBox && editor.open) { alertBox.textContent = t; return; }
   $("#msg").textContent = t; $("#msg").className = cls;
   if (cls === "err") $("#msg").scrollIntoView({ block: "nearest" });
 };
@@ -361,6 +387,8 @@ $("#signin").addEventListener("submit", e => {
 });
 $("#refresh").addEventListener("click", () => { if (!busy) return refresh(); });
 function signOut() {
+  opener = "";
+  if (editor.open) editor.close();
   key = ""; admin = false; cfg = null; selected = ""; hours = 24;
   $("#out").replaceChildren(); $("#bar").hidden = true; $("#who").hidden = true; $("#signin").hidden = false;
   msg("");
@@ -403,15 +431,25 @@ if (fromApp) {
     "Sign out there and sign in again with it ticked, and this page opens as admin by itself. Or paste the management key here.");
 }
 
-// Usage refreshes every minute while the page is visible and nobody is typing
-// or has a person's settings open.
+// Usage refreshes every minute while the page is visible, nobody is typing and
+// the dialog is closed.
 setInterval(() => {
-  if (!key || busy || document.hidden) return;
+  if (!key || busy || document.hidden || editor.open) return;
   const a = document.activeElement;
   if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
-  if (document.querySelector("#out details.edit[open], #out .form:not([hidden]), #out .limitedit")) return;
   refresh();
 }, 60000);
+
+// Escape closes the dialog without saving, except while a save is running.
+editor.addEventListener("cancel", e => { if (saving) e.preventDefault(); });
+// A click on the backdrop closes the dialog only if nothing in it was changed.
+editor.addEventListener("click", e => { if (e.target === editor && !saving && !changed()) editor.close(); });
+editor.addEventListener("close", () => {
+  editor.replaceChildren(); alertBox = null; changed = () => false; saving = false;
+  const back = openers.get(opener);
+  opener = "";
+  if (back && back.isConnected !== false) back.focus();
+});
 
 function signedIn(label) {
   $("#signin").hidden = true; $("#bar").hidden = false;
@@ -762,13 +800,174 @@ function stateOf(u) {
   return { cls: "ok", text: "OK" };
 }
 
-function numInput(value, placeholder) {
-  const i = el("input", { type: "number", min: "0", step: "any", inputMode: "decimal", placeholder });
+function numInput(value, placeholder, whole) {
+  const i = el("input", { type: "number", min: "0", step: whole ? "1" : "any", inputMode: whole ? "numeric" : "decimal", placeholder });
   if (value !== undefined && value !== null) i.value = value;
   return i;
 }
-const field = (label, input) => el("label", {}, label, input);
-const dflt = v => v > 0 ? "Default " + v : "No limit";
+
+// The four limits, in the order the dialogs show them.
+const LIMITS = [
+  { field: "limit_5h", label: "5-hour limit ($)", dollars: true },
+  { field: "limit_7d", label: "7-day limit ($)", dollars: true },
+  { field: "max_concurrent", label: "Max running requests" },
+  { field: "rpm", label: "Requests per minute" },
+];
+const limitText = (v, dollars) => v > 0 ? (dollars ? usdLimit(v) : String(v)) : "no limit";
+const valueOf = input => String(input.value ?? "").trim();
+
+// A labelled box with an optional hint under it and room for an error.
+let fieldIDs = 0;
+function boxField(label, input, hint) {
+  const id = "f" + ++fieldIDs, error = el("span", { className: "error", id: id + "-error" });
+  const kids = [el("span", {}, label), input];
+  if (hint) kids.push(el("span", { className: "help", id: id + "-help" }, hint));
+  kids.push(error);
+  input.setAttribute("aria-describedby", (hint ? id + "-help " : "") + id + "-error");
+  return { input, error, node: el("label", {}, ...kids) };
+}
+const limitFields = (value, placeholder, hint) => LIMITS.map(l =>
+  ({ ...l, ...boxField(l.label, numInput(value(l.field), placeholder, !l.dollars), hint(l)) }));
+const values = fields => fields.map(f => valueOf(f.input)).join("|");
+
+// Marks each wrong box and focuses the first one. Empty is always allowed.
+function checkFields(fields) {
+  let first = null;
+  for (const f of fields) {
+    const v = valueOf(f.input), n = Number(v), whole = !f.dollars;
+    const err = f.input.validity?.badInput ? "Enter a number."
+      : v !== "" && (!Number.isFinite(n) || n < 0 || (whole && !Number.isInteger(n)))
+        ? (whole ? "Enter a whole number, 0 or more." : "Enter an amount, 0 or more.") : "";
+    f.error.textContent = err;
+    f.input.setAttribute("aria-invalid", err ? "true" : "false");
+    if (err && !first) first = f.input;
+  }
+  if (first) first.focus();
+  return !first;
+}
+
+// Shows a form in the dialog. check() marks wrong fields, dirty() says whether
+// anything changed, and save() returns true once saved, which closes the
+// dialog. A failed save keeps the dialog open with what was typed. Cancel,
+// Escape and the close button never save.
+function openDialog({ from, title, intro, body, submit, check, dirty, save, focus }) {
+  opener = from;
+  changed = dirty;
+  saving = false;
+  alertBox = el("p", { className: "alert", role: "alert" });
+  const x = el("button", { type: "button", className: "x", ariaLabel: "Close", title: "Close", textContent: "×", onclick: () => editor.close() });
+  const cancel = el("button", { type: "button", textContent: "Cancel", onclick: () => editor.close() });
+  const ok = el("button", { className: "primary", textContent: submit });
+  const fields = el("fieldset", {}, ...body);
+  const form = el("form", { className: "dlg", noValidate: true },
+    el("header", {}, el("h2", { id: "editor-title" }, title), x),
+    ...(intro ? [el("p", { className: "hint" }, intro)] : []), fields, alertBox, el("footer", {}, cancel, ok));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (saving) return;
+    alertBox.textContent = "";
+    if (!check()) return;
+    if (!dirty()) return editor.close();
+    saving = true;
+    const lock = on => { fields.disabled = x.disabled = cancel.disabled = ok.disabled = on; ok.textContent = on ? "Saving..." : submit; };
+    lock(true);
+    let saved = false;
+    try { saved = await save(); } finally { saving = false; lock(false); }
+    if (saved && editor.open) editor.close();
+    else if (editor.open) ok.focus();
+  };
+  editor.replaceChildren(form);
+  if (!editor.open) editor.showModal();
+  focus.focus();
+  focus.select?.();
+  return form;
+}
+
+// One person's own limits and whether their key works. An empty box follows the
+// team default, so later changes to the defaults reach them. 0 means no limit.
+function editPerson(name, at, from) {
+  const conf = cfg && cfg.users.find(x => x.name === name);
+  if (!conf) return msg(name + " is not in the config.", "err");
+  const fields = limitFields(f => conf[f], "Team default", l => "Team default: " + limitText(cfg[l.field], l.dollars));
+  const enabled = el("input", { type: "checkbox", checked: !conf.disabled });
+  const start = values(fields) + enabled.checked;
+  const remove = el("button", { type: "button", className: "remove", textContent: "Remove person" });
+  const access = el("div", { className: "access" }, el("label", { className: "check" }, enabled,
+    el("span", {}, "Key enabled", el("span", { className: "help" }, "Turn off to block their requests and keep their settings."))), remove);
+  const form = openDialog({
+    from, title: "Edit " + name, submit: "Save",
+    intro: "Leave a box empty to use the team default. 0 means no limit.",
+    body: [el("div", { className: "fields" }, ...fields.map(f => f.node)), access],
+    check: () => checkFields(fields),
+    dirty: () => values(fields) + enabled.checked !== start,
+    save: () => edit(name, c => {
+      for (const f of fields) setNum(c, f.field, valueOf(f.input));
+      if (enabled.checked) delete c.disabled; else c.disabled = true;
+    }),
+    focus: (fields.find(f => f.field === at) || fields[0]).input,
+  });
+  remove.onclick = () => confirmRemove(name, form, remove);
+}
+
+// Removing asks inside the dialog. Back returns to the edits, still unsaved.
+function confirmRemove(name, form, remove) {
+  const draft = [...form.children], draftAlert = alertBox;
+  alertBox = el("p", { className: "alert", role: "alert" });
+  const back = el("button", { type: "button", textContent: "Back" });
+  const yes = el("button", { type: "button", className: "danger", textContent: "Remove " + name });
+  back.onclick = () => { form.replaceChildren(...draft); alertBox = draftAlert; remove.focus(); };
+  yes.onclick = async () => {
+    if (saving) return;
+    saving = true;
+    const lock = on => { back.disabled = yes.disabled = on; yes.textContent = on ? "Removing..." : "Remove " + name; };
+    lock(true);
+    let removed = false;
+    try { removed = await removeUser(name); } finally { saving = false; lock(false); }
+    if (removed && editor.open) { opener = "add"; editor.close(); }
+  };
+  form.replaceChildren(el("header", {}, el("h2", { id: "editor-title" }, "Remove " + name + "?")),
+    el("p", {}, name + "'s key stops working. Adding them again makes a new key."), alertBox, el("footer", {}, back, yes));
+  back.focus();
+}
+
+// The team defaults apply to everyone without their own limit.
+function editDefaults() {
+  const fields = limitFields(f => cfg[f], "No limit", () => "");
+  const start = values(fields);
+  openDialog({
+    from: "defaults", title: "Team defaults", submit: "Save defaults",
+    intro: "People without their own limit get these. Empty or 0 means no limit.",
+    body: [el("div", { className: "fields" }, ...fields.map(f => f.node))],
+    check: () => checkFields(fields),
+    dirty: () => values(fields) !== start,
+    save: () => saveDefaults(...fields.map(f => valueOf(f.input))),
+    focus: fields[0].input,
+  });
+}
+
+function addPerson() {
+  const name = boxField("Name", el("input", { type: "text", placeholder: "for example alice", autocapitalize: "off", autocomplete: "off", spellcheck: false }),
+    "Letters, numbers, dot, dash, underscore or @.");
+  openDialog({
+    from: "add", title: "Add a person", submit: "Add person",
+    intro: "This makes an API key for them and shows the setup commands to send.",
+    body: [name.node],
+    check: () => {
+      const err = valueOf(name.input) ? "" : "Enter a name.";
+      name.error.textContent = err;
+      name.input.setAttribute("aria-invalid", err ? "true" : "false");
+      if (err) name.input.focus();
+      return !err;
+    },
+    dirty: () => valueOf(name.input) !== "",
+    save: async () => {
+      const added = await addUser(valueOf(name.input));
+      if (added) opener = "newkey";
+      return added;
+    },
+    focus: name.input,
+  });
+}
 
 function personRow(u, bins, max) {
   const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u));
@@ -783,80 +982,28 @@ function personRow(u, bins, max) {
     count(u.requests_5h), el("span", {}, " / "), count(u.requests_7d));
   const live = el("div", { className: "metric" }, el("span", { className: "mobile" }, "Running "), running(u));
   if (u.rpm) live.append(el("div", { className: "models" }, "Max " + u.rpm + "/min"));
+  const edit = el("button", { type: "button", className: "edit", textContent: "Edit", ariaLabel: "Edit " + u.name, ariaHasPopup: "dialog",
+    onclick: () => editPerson(u.name, "limit_5h", u.name + "|edit") });
+  openers.set(u.name + "|edit", edit);
   return el("article", { className: "person" },
     el("div", { className: "columns" }, identity, dayChart(bins, u.name, max), pace(u),
       meter("Last 5 hours", u.spend_5h, "limit_5h", "5h", u.requests_5h),
-      meter("Last 7 days", u.spend_7d, "limit_7d", "7d", u.requests_7d), calls, live), editPanel(u));
+      meter("Last 7 days", u.spend_7d, "limit_7d", "7d", u.requests_7d), calls, live), edit);
 }
 
-// The limit in a person's row turns into a box with Save and Cancel when
-// clicked. Nothing is saved until Save or Enter. Cancel or Escape closes the
-// box. An empty box puts the person back on the team default.
+// The limit in a person's row opens the dialog with that limit's box focused.
 function limitButton(u, field, short) {
-  const conf = cfg.users.find(x => x.name === u.name) || {};
-  const own = conf[field] !== undefined && conf[field] !== null;
   const now = u[field] ? usdLimit(u[field]) : "no limit";
-  const show = el("button", { type: "button", className: "limit", textContent: u[field] ? "of " + now : now,
-    title: own ? "Click to change. Clear it to use the team default." : "Team default. Click to give " + u.name + " their own limit.",
-    ariaLabel: "Change " + u.name + "'s " + short + " limit, now " + now });
-  show.onclick = () => {
-    const box = numInput(own ? conf[field] : cfg[field] > 0 ? cfg[field] : "", dflt(cfg[field]));
-    Object.assign(box, { className: "limit", ariaLabel: u.name + "'s " + short + " limit in dollars. Empty uses the team default." });
-    const save = el("button", { type: "button", className: "primary slim", textContent: "Save", ariaLabel: "Save " + u.name + "'s " + short + " limit" });
-    const cancel = el("button", { type: "button", className: "slim", textContent: "Cancel" });
-    const editor = el("span", { className: "limitedit" }, box, el("span", { className: "actions" }, save, cancel));
-    const lock = on => { box.disabled = save.disabled = cancel.disabled = on; };
-    const close = () => { editor.replaceWith(show); show.focus(); };
-    async function commit() {
-      if (save.disabled) return;
-      const value = box.value;
-      const err = field === "limit_5h" ? invalid(value, "", "", "") : invalid("", value, "", "");
-      if (err) { msg(err, "err"); return box.focus(); }
-      const next = value === "" ? undefined : Number(value);
-      if (next === (own ? conf[field] : undefined) || (!own && next === u[field])) return close();
-      lock(true);
-      const saved = await edit(u.name, c => setNum(c, field, value),
-        next === undefined ? u.name + " now uses the team " + short + " limit."
-        : next === 0 ? u.name + " now has no " + short + " limit."
-        : u.name + "'s " + short + " limit is now " + usdLimit(next) + ".");
-      // A save draws the list again. After a failure the box stays open for another try.
-      if (!saved) lock(false);
-    }
-    save.onclick = commit;
-    cancel.onclick = close;
-    box.onkeydown = e => {
-      if (e.key === "Enter") { e.preventDefault(); return commit(); }
-      if (e.key === "Escape") close();
-    };
-    show.replaceWith(editor);
-    box.focus();
-    box.select();
-  };
-  return show;
-}
-
-function editPanel(u) {
-  const conf = cfg.users.find(x => x.name === u.name) || {};
-  const l5 = numInput(conf.limit_5h, dflt(cfg.limit_5h)), l7 = numInput(conf.limit_7d, dflt(cfg.limit_7d));
-  const mc = numInput(conf.max_concurrent, dflt(cfg.max_concurrent)), rpm = numInput(conf.rpm, dflt(cfg.rpm));
-  const save = el("button", { type: "button", className: "primary", textContent: "Save", onclick: () => {
-    const err = invalid(l5.value, l7.value, mc.value, rpm.value);
-    if (err) return msg(err, "err");
-    return edit(u.name, c => {
-      setNum(c, "limit_5h", l5.value); setNum(c, "limit_7d", l7.value); setNum(c, "max_concurrent", mc.value); setNum(c, "rpm", rpm.value);
-    });
-  } });
-  const toggle = el("button", { type: "button", textContent: u.disabled ? "Enable" : "Disable",
-    onclick: () => edit(u.name, c => { if (c.disabled) delete c.disabled; else c.disabled = true; }) });
-  const remove = el("button", { type: "button", className: "danger", textContent: "Remove",
-    onclick: () => { if (confirm("Remove " + u.name + "? Their key stops working.")) removeUser(u.name); } });
-  return el("details", { className: "edit" }, el("summary", { ariaLabel: "Edit limits and actions for " + u.name }, "Edit"),
-    el("div", { className: "fields" }, field("5h limit ($)", l5), field("7d limit ($)", l7), field("Max running", mc), field("Per minute", rpm)),
-    el("div", { className: "btns" }, save, toggle, remove));
+  const b = el("button", { type: "button", className: "limit", textContent: u[field] ? "of " + now : now, ariaHasPopup: "dialog",
+    title: "Change " + u.name + "'s limits", ariaLabel: "Change " + u.name + "'s " + short + " limit, now " + now,
+    onclick: () => editPerson(u.name, field, u.name + "|" + field) });
+  openers.set(u.name + "|" + field, b);
+  return b;
 }
 
 function render(users, prices) {
   const out = $("#out");
+  openers = new Map();
   out.replaceChildren(overview(users));
   if (!admin) return;
   peopleList(users);
@@ -870,9 +1017,12 @@ function peopleList(users) {
   const near = users.filter(u => stateOf(u).cls === "warn").length;
   if (at) flags.append(el("span", { className: "status bad" }, at + " at limit"));
   if (near) flags.append(el("span", { className: "status warn" }, near + " near limit"));
-  const controls = el("div", { className: "btns" });
-  out.append(el("div", { className: "heading" }, el("h2", {}, "People", el("span", { className: "count" }, count(users.length))), flags, controls),
-    adminForms(controls), el("div", { id: "newkey" }));
+  const defaults = el("button", { type: "button", textContent: "Defaults", ariaHasPopup: "dialog", onclick: editDefaults });
+  const add = el("button", { type: "button", className: "primary", textContent: "+ Add person", ariaHasPopup: "dialog", onclick: addPerson });
+  openers.set("defaults", defaults);
+  openers.set("add", add);
+  out.append(el("div", { className: "heading" }, el("h2", {}, "People", el("span", { className: "count" }, count(users.length))), flags,
+    el("div", { className: "btns" }, defaults, add)), el("div", { id: "newkey" }));
   if (!users.length) return out.append(el("div", { className: "empty" }, "Add a person to create their first key."));
   const days = users.map(u => hourly([u]));
   const max = Math.max(...days.map(bins => bins.at(-1).total)) || 1;
@@ -949,33 +1099,6 @@ function invalid(l5, l7, running, perMinute) {
   return "";
 }
 
-function adminForms(controls) {
-  const name = el("input", { type: "text", ariaLabel: "Name", placeholder: "Name, for example alice", required: true, autocapitalize: "off", spellcheck: false });
-  const add = el("form", { onsubmit: e => { e.preventDefault(); addUser(name.value.trim()); } },
-    el("div", { className: "row" }, name, el("button", { className: "primary" }, "Add person")),
-    el("p", { className: "hint" }, "This makes a key for them and shows the setup commands to send."));
-  const d5 = numInput(cfg.limit_5h, "0"), d7 = numInput(cfg.limit_7d, "0"), dc = numInput(cfg.max_concurrent, "0"), dr = numInput(cfg.rpm, "0");
-  const defaults = el("form", { onsubmit: e => { e.preventDefault(); saveDefaults(d5.value, d7.value, dc.value, dr.value); } },
-    el("div", { className: "fields" }, field("5h limit ($)", d5), field("7d limit ($)", d7), field("Max running", dc), field("Per minute", dr)),
-    el("p", { className: "hint" }, "0 means no limit. A person's own limits override these."),
-    el("div", { className: "btns" }, el("button", { className: "primary" }, "Save defaults")));
-  const forms = el("div");
-  function action(title, button, form, primary) {
-    const panel = el("section", { className: "form", hidden: true }, el("h3", {}, title), form);
-    const trigger = el("button", { type: "button", className: primary ? "primary" : "", textContent: button,
-      ariaExpanded: "false", onclick: () => {
-        panel.hidden = !panel.hidden;
-        trigger.ariaExpanded = String(!panel.hidden);
-        if (!panel.hidden && primary) name.focus();
-      } });
-    controls.append(trigger);
-    forms.append(panel);
-  }
-  action("Defaults for everyone", "Defaults", defaults, false);
-  action("Add a person", "+ Add person", add, true);
-  return forms;
-}
-
 async function put(next) {
   if (busy) { msg("The page is still loading or saving. Try again in a moment.", "err"); return false; }
   busy = true;
@@ -985,7 +1108,7 @@ async function put(next) {
     if (!r.ok) { msg("Save failed: HTTP " + r.status + " " + (await r.text()).slice(0, 300), "err"); return false; }
     // Give the core's config file watcher time to reload the plugin.
     await new Promise(resolve => setTimeout(resolve, 1500));
-    return key && await refresh();
+    return !!(key && await refresh());
   } catch (e) {
     msg("Could not confirm the save. Refresh and check your changes.", "err");
     return false;
@@ -1005,32 +1128,40 @@ async function edit(name, change, done = "Saved " + name + ".") {
 async function removeUser(name) {
   const next = structuredClone(cfg);
   next.users = next.users.filter(x => x.name !== name);
-  if (await put(next)) msg(name + " removed.", "ok");
+  const removed = await put(next);
+  if (removed) msg(name + " removed.", "ok");
+  return removed;
 }
 
 async function saveDefaults(l5, l7, mc, rpm) {
   const err = invalid(l5, l7, mc, rpm);
-  if (err) return msg(err, "err");
+  if (err) { msg(err, "err"); return false; }
   const next = structuredClone(cfg);
   setNum(next, "limit_5h", l5); setNum(next, "limit_7d", l7); setNum(next, "max_concurrent", mc); setNum(next, "rpm", rpm);
-  if (await put(next)) msg("Defaults saved.", "ok");
+  const saved = await put(next);
+  if (saved) msg("Defaults saved.", "ok");
+  return saved;
 }
 
 async function addUser(name) {
-  if (!/^[A-Za-z0-9._@-]+$/.test(name)) return msg("Use letters, numbers, dot, dash, underscore or @ in the name.", "err");
-  if (cfg.users.some(x => x.name.toLowerCase() === name.toLowerCase())) return msg(name + " already exists.", "err");
+  if (!/^[A-Za-z0-9._@-]+$/.test(name)) { msg("Use letters, numbers, dot, dash, underscore or @ in the name.", "err"); return false; }
+  if (cfg.users.some(x => x.name.toLowerCase() === name.toLowerCase())) { msg(name + " already exists.", "err"); return false; }
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   const newKey = "sk-team-" + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
   const next = structuredClone(cfg);
   next.users.push({ name, key: newKey });
-  if (!(await put(next))) return;
+  if (!(await put(next))) return false;
   // Inside the app the page runs on 127.0.0.1, which teammates cannot reach.
   const base = (typeof cfg.public_url === "string" && /^https?:\/\//.test(cfg.public_url.trim()))
     ? cfg.public_url.trim().replace(/\/+$/, "") : location.origin;
-  $("#newkey").replaceChildren(el("div", { className: "card newkey" },
+  // The add dialog closes onto this card, so it can take focus.
+  const card = el("div", { className: "card newkey", tabIndex: -1 },
     el("p", {}, "Added " + name + ". Send them this. The key is shown only here."),
-    setupBlock(base, newKey, typeof cfg.agy_model === "string" ? cfg.agy_model : "")));
+    setupBlock(base, newKey, typeof cfg.agy_model === "string" ? cfg.agy_model : ""));
+  $("#newkey").replaceChildren(card);
+  openers.set("newkey", card);
   msg("");
+  return true;
 }
 
 function copyButton(label, value, aria) {
