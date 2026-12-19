@@ -16,7 +16,7 @@ It also serves a usage page where each person sees their spend, admins manage pe
 
 ## Install
 
-Fair Share runs on Linux (amd64, arm64), macOS on Apple silicon and Windows (amd64). There is no build for Intel Macs, because there the core crashes on its first call into the plugin (tested with core 8.1.29). The likely cause is that Go keeps a fixed thread-local slot on Intel macOS, which the core and the plugin, both Go programs, would share. Each release is built on its own platform and tested by loading it into a real CLIProxyAPI core. It needs a core with plugin support. It has been tested with CLIProxyAPI 8.1.25 and 8.1.29. The Linux builds of the core marked `no-plugin` can't load it.
+Fair Share runs on Linux (amd64, arm64), macOS on Apple silicon and Windows (amd64, arm64). There is no build for Intel Macs, because there the core crashes on its first call into the plugin. This happened with core 8.1.29 on an Intel Mac runner and with 8.1.31 under Rosetta. The likely cause is that Go keeps a fixed thread-local slot on Intel macOS, which the core and the plugin, both Go programs, would share. Other Go plugins fail there too: the core refuses jshandler 1.2.0's Intel Mac build at its load check. Each release is built on its own platform and tested by loading it into a real CLIProxyAPI core. It needs a core with plugin support. It has been tested with CLIProxyAPI 8.1.25, 8.1.29 and 8.1.31. The Linux builds of the core marked `no-plugin` can't load it.
 
 ### From the plugin store
 
@@ -54,7 +54,7 @@ To remove Fair Share, turn it off in the Management Center or set `plugins.confi
 
 Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for example `https://proxy.example.com/v0/resource/plugins/fairshare/usage`. The Management Center lists it under Plugins as "Fair Share", with the Fair Share mark. The EasyCLIProxyAPI app lists it too and shows the mark on the plugin's card, but its sidebar shows the same icon for every plugin.
 
-- **Teammates** paste their own key and see their usage against their limits, plus their setup command.
+- **Teammates** paste their own key and see their usage against their limits, plus their setup command. The page gets their usage from the proxy's model list (`GET /v1/models`), which the core answers only for a key it accepts.
 - **Admins** tick "Admin" and paste the management key. "+ Add person" asks for a name, generates a key and shows the setup commands to send. "Edit" in a person's row opens a dialog with that person's 5-hour and 7-day dollar limits, max running requests and requests per minute. The dialog can also turn their key off or remove them. "Defaults" opens the same kind of dialog for everyone's defaults.
 
 To go straight to one person's 5-hour or 7-day limit, click the limit in their row, for example "of $200". The dialog opens with that box selected. Type the amount, then press Save or Enter. Each box shows the team default under it. An empty box puts the person back on the team default, so later changes to the defaults apply to them again. A number gives them their own limit, even one equal to today's default, and 0 means no limit. Cancel, Escape or the close button discards the changes. A click outside the dialog closes it only if nothing was changed. A wrong value is marked under its box, and a failed save keeps the dialog open with what you typed. Removing someone asks for confirmation inside the dialog. The page doesn't refresh while the dialog is open.
@@ -69,22 +69,24 @@ Choose "5h" to see spend and completed requests per 10 minutes over the rolling 
 
 Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input. The plugin version shows next to the name at the top of the page.
 
-Set `public_url` to the address teammates use to reach the proxy. The setup commands for a new person use it. Without it they use the address the page was opened on, which may be `http://127.0.0.1:8317`.
+Set `public_url` to the address teammates use to reach the proxy. The setup commands use it. Without it they use the address the page was opened on, which may be `http://127.0.0.1:8317`.
 
-If a reverse proxy in front of the core only lets some paths through, also allow `/v0/resource/plugins/fairshare/usage` and `/v0/resource/plugins/fairshare/me`.
+If a reverse proxy in front of the core only lets some paths through, also allow `/v0/resource/plugins/fairshare/usage`. Teammates' usage comes from `/v1/models`, which agents use anyway.
 
 ## Setting up a teammate's agents
+
+The usage page shows each person a setup command with their key, the proxy address and the `agy` models filled in. The command downloads [setup.sh](setup.sh) or [setup.ps1](setup.ps1) from this repository at the tag of the plugin version the proxy runs, for example `v0.7.0`. The plugin doesn't serve the scripts itself. Its resource routes need no key, and the plugin store allows only static pages there. The teammate's machine needs to reach `raw.githubusercontent.com`.
 
 On a Mac or Linux, a teammate runs:
 
 ```sh
-curl -fsSL https://<proxy>/v0/resource/plugins/fairshare/setup.sh | FAIRSHARE_KEY=sk-team-... sh
-curl -fsSL https://<proxy>/v0/resource/plugins/fairshare/setup.sh | sh -s -- --undo
+curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v<version>/setup.sh | FAIRSHARE_URL=https://<proxy> FAIRSHARE_KEY=sk-team-... FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5' sh
+curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.sh | sh -s -- --undo
 ```
 
-On a Linux machine without curl, `wget -qO- <same URL> | FAIRSHARE_KEY=sk-team-... sh` does the same. The script checks the key with curl, or with wget when curl is missing.
+The two `AGY` variables are left out when `agy_model` and `agy_models` are empty. On a Linux machine without curl, `wget -qO- <same URL> | <same variables> sh` does the same. The script checks the key with curl, or with wget when curl is missing.
 
-[setup.sh](setup.sh) checks the key against the proxy, saves it in `~/.config/fairshare/key` (mode 600), and configures each agent it finds:
+[setup.sh](setup.sh) checks the key against the proxy's `/v1/models`, saves it in `~/.config/fairshare/key` (mode 600), and configures each agent it finds:
 
 | Agent | What changes |
 | --- | --- |
@@ -94,16 +96,14 @@ On a Linux machine without curl, `wget -qO- <same URL> | FAIRSHARE_KEY=sk-team-.
 
 It copies each file to `<file>.fairshare-<time>` before changing it and leaves everything else in the file alone. Running it again gives the same result. Undo removes only what it added. Its only network request is the key check. It edits JSON with `osascript` on macOS, or with `node` or `python3`. Every Mac has `osascript`. A Linux machine with neither `node` nor `python3` gets an error that asks for `python3`, and nothing changes.
 
-The plugin always serves `setup.sh` with LF line endings. Before v0.6.4, builds for Windows served it with CRLF, and `sh` stopped at `set: -\r: invalid option` without changing anything. On a proxy that still runs such a build, `curl -fsSL <URL> | tr -d '\r' | FAIRSHARE_KEY=sk-team-... sh` works.
-
 On Windows, a teammate pastes this into PowerShell, Command Prompt or Git Bash. It starts Windows PowerShell 5.1, which every Windows 10 and 11 machine has, so it needs nothing installed:
 
 ```powershell
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Key sk-team-..."
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Undo"
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v<version>/setup.ps1))) -Url https://<proxy> -Key sk-team-... -AgyModel 'Gemini 4 Hydrogen (High)' -AgyModels 'claude-opus-5-5'"
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.ps1))) -Undo"
 ```
 
-The first part turns on TLS 1.2 (3072), which Windows PowerShell 5.1 may leave off for https downloads. The line has no `$`, `%` or inner double quotes, so neither shell changes it. Execution policy doesn't apply, because no script file runs. Inside PowerShell 5.1 or 7 the part after `-Command` also works on its own.
+The first part turns on TLS 1.2 (3072), which Windows PowerShell 5.1 may leave off for https downloads. The line has no `$`, `%` or inner double quotes, so neither shell changes it. The `agy` values in single quotes have no quotes of their own, because the plugin's config rejects them. Execution policy doesn't apply, because no script file runs. Inside PowerShell 5.1 or 7 the part after `-Command` also works on its own.
 
 [setup.ps1](setup.ps1) makes the same changes in `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex` and `%USERPROFILE%\.gemini\antigravity-cli`, with three differences:
 
@@ -170,11 +170,11 @@ A price applies to requests from then on. Past requests keep the cost they were 
 
 | Path | Auth | Returns |
 | --- | --- | --- |
-| `/v0/resource/plugins/fairshare/usage` | none, the page asks for a key | The usage page |
-| `/v0/resource/plugins/fairshare/me` | the person's key as `Authorization: Bearer` | That person's usage as JSON |
-| `/v0/resource/plugins/fairshare/setup.sh` | none, it holds no secrets | The Mac and Linux agent installer, with `public_url` and the `agy` models filled in |
-| `/v0/resource/plugins/fairshare/setup.ps1` | none, it holds no secrets | The same installer for Windows PowerShell |
+| `/v0/resource/plugins/fairshare/usage` | none, the page asks for a key | The usage page, the same bytes for every request |
+| `GET /v1/models` with `X-Fairshare-Usage: 1` | the person's key, checked by the core | That person's usage as JSON, plus `setup`: `public_url`, `agy_model` and `agy_models` for their setup command. The response has `X-Fairshare-Usage: 1`. Without the request header, or for a key that isn't a Fair Share key, the core's own model list. |
 | `/v0/management/fairshare/usage` | management key | Everyone's usage, plus `prices`: the price sources' state and each model used in the last 7 days with its price and source |
+
+The usage page is the plugin's only route under `/v0/resource/plugins/`. The core serves those routes without a key, so the CLIProxyAPI plugin store allows only static pages there.
 
 Both usage endpoints include a `series` array in each person's report. It has 31 buckets, oldest first. Each bucket contains `cost` in US dollars before rounding to cents and `requests` as a count. Each bucket spans `bucket_seconds` (600 seconds), excludes its start and includes its end. Buckets sit on 10-minute boundaries of Unix time. The last one ends at `series_end_ms` in Unix milliseconds, the next boundary after the moment of the request, so it is still filling. The series counts the same requests as `spend_5h`. That 5-hour window needs 31 buckets, so the oldest one is partial. Reports in one admin response share the same end time.
 
@@ -191,11 +191,12 @@ Each report includes `dollars_per_hour`, the current pace in US dollars before r
 | `frontend_auth` | Accepts team keys. The core records the caller as `fairshare:<name>`. |
 | `request.intercept_before` | Checks limits before the core picks an account. It receives no request body. |
 | `request.complete` | Frees the running-request slot. |
+| `response.intercept_after` | Answers a model-list request that carries `X-Fairshare-Usage` with the caller's usage. It passes every other response on without decoding it. |
 | `usage.handle` | Prices each finished call (see [Model prices](#model-prices)) and appends it to `data_file`. |
 
 The usage file keeps 7 days of events. The plugin rewrites it when it loads and after every 1000 events. If the plugin ever errors on a request, the core skips the plugin and lets the request through, so a plugin bug can't block other users.
 
-The plugin uses the Go standard library plus `gopkg.in/yaml.v3`, and the system's SQLite library when present. It runs one background loop for prices. Its only network connection is the models.dev download, which `price_sync: false` turns off. The usage page loads no external scripts. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+The plugin uses the Go standard library plus `gopkg.in/yaml.v3`, and the system's SQLite library when present. It runs one background loop for prices. Its only network connection is the models.dev download, which `price_sync: false` turns off. Teammates' setup commands download the setup scripts from GitHub on their own machines. The usage page loads no external scripts. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 
 ## Building and testing
 
@@ -210,6 +211,7 @@ go build -trimpath -buildmode=c-shared -o fairshare.dylib .   # fairshare.so on 
 bash scripts/smoke.sh /path/to/cli-proxy-api fairshare.dylib darwin arm64
 
 # Then compare setup.sh with setup.ps1 on the same fixture homes. Needs pwsh and node.
+# smoke.sh serves this checkout's scripts locally in place of GitHub.
 bash scripts/smoke.sh /path/to/cli-proxy-api fairshare.dylib darwin arm64 bash setuptest/parity.sh
 ```
 
