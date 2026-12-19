@@ -988,31 +988,37 @@ const codeBox = (title, value, aria) => el("div", { className: "code" },
 
 // The one-line installers are setup.sh and setup.ps1, served by this plugin.
 // They configure whichever of Claude Code, Codex and agy the person has installed.
+// The Windows line starts Windows PowerShell itself, so it works when pasted into
+// PowerShell, Command Prompt or Git Bash. It has no $, " or % inside the quotes.
+// 3072 turns on TLS 1.2, which Windows PowerShell 5.1 may leave off for https.
 function setupBlock(base, k, agyModel) {
   const script = base + "/v0/resource/plugins/fairshare/setup.sh";
   const oneLine = "curl -fsSL " + script + " | FAIRSHARE_KEY=" + k + " sh";
-  const ps = "& ([scriptblock]::Create((irm " + base + "/v0/resource/plugins/fairshare/setup.ps1)))";
-  const psLine = ps + " -Key " + k;
+  const ps = arg => "powershell -NoProfile -Command \"[Net.ServicePointManager]::SecurityProtocol = " +
+    "[Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm " +
+    base + "/v0/resource/plugins/fairshare/setup.ps1))) " + arg + "\"";
+  const psLine = ps("-Key " + k);
   const text = [
     "Key: " + k, "",
     "One-step setup. It configures Claude Code, Codex and agy, whichever are installed.",
     "Mac or Linux, in a terminal:",
     "  " + oneLine,
+    "  Without curl: wget -qO- " + script + " | FAIRSHARE_KEY=" + k + " sh",
     "  Undo: curl -fsSL " + script + " | sh -s -- --undo",
-    "Windows, in PowerShell:",
+    "Windows, in PowerShell or Command Prompt:",
     "  " + psLine,
-    "  Undo: " + ps + " -Undo", "",
+    "  Undo: " + ps("-Undo"), "",
     "Or by hand. On Windows, run setx NAME value where these say export NAME=value.",
     "Claude Code:", "  export ANTHROPIC_BASE_URL=" + base, "  export ANTHROPIC_AUTH_TOKEN=" + k, "",
     "Codex and other OpenAI-compatible tools:", "  base URL: " + base + "/v1", "  API key:  " + k, "",
     "Antigravity CLI (agy):", "  export GOOGLE_GEMINI_BASE_URL=" + base, "  export GEMINI_API_KEY=" + k,
     "  in ~/.gemini/antigravity-cli/settings.json set \"modelProvider\": \"gemini\"" +
       (agyModel ? " and \"model\": \"" + agyModel + "\"" : ", then pick a model with /model"), "",
-    "Usage page: " + base + location.pathname,
+    "Usage page: " + base + "/v0/resource/plugins/fairshare/usage",
   ].join("\n");
   return el("div", { className: "setup" },
     codeBox("Mac or Linux, in a terminal", oneLine, "Copy Mac or Linux command"),
-    codeBox("Windows, in PowerShell", psLine, "Copy Windows command"),
+    codeBox("Windows, in PowerShell or Command Prompt", psLine, "Copy Windows command"),
     el("p", { className: "hint" }, "Each one sets up Claude Code, Codex and agy, whichever are installed. Open a new terminal afterwards."),
     el("details", { className: "more" }, el("summary", {}, "Key, undo and manual setup"),
       el("div", { className: "btns" }, copyButton("Copy all", text, "Copy all")), el("pre", {}, text)));

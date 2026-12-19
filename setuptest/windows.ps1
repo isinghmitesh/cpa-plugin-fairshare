@@ -76,5 +76,31 @@ foreach ($shell in @('powershell.exe', 'pwsh.exe')) {
   }
 }
 
+# The usage page's Windows line, pasted into Command Prompt. It starts Windows
+# PowerShell itself, so this also covers pasting it into PowerShell.
+Write-Output "== the usage page's line in Command Prompt"
+$h = Join-Path ([IO.Path]::GetTempPath()) ('fs-win-' + [guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force -Path (Join-Path $h '.claude'))
+$claude = Join-Path $h '.claude\settings.json'
+$page = 'powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm ' + $url + '/v0/resource/plugins/fairshare/setup.ps1))) ARG"'
+$bat = Join-Path $h 'line.cmd'
+$savedProfile = $env:USERPROFILE
+$env:USERPROFILE = $h
+foreach ($n in @('CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'FAIRSHARE_KEY')) { Remove-Item "Env:$n" -ErrorAction SilentlyContinue }
+try {
+  [IO.File]::WriteAllText($bat, '@' + $page.Replace('ARG', "-Key $key") + "`r`n", $utf8)
+  $out = (cmd.exe /d /c $bat 2>&1 | Out-String)
+  $c = Get-Content -Raw -LiteralPath $claude | ConvertFrom-Json
+  Check ($c.env.ANTHROPIC_BASE_URL -eq $url -and $c.env.ANTHROPIC_AUTH_TOKEN -eq $key) "install from Command Prompt" $out
+  [IO.File]::WriteAllText($bat, '@' + $page.Replace('ARG', '-Undo') + "`r`n", $utf8)
+  $out = (cmd.exe /d /c $bat 2>&1 | Out-String)
+  $c = Get-Content -Raw -LiteralPath $claude | ConvertFrom-Json
+  Check ($null -eq $c.env.ANTHROPIC_AUTH_TOKEN -and $null -eq (UserVar 'FAIRSHARE_KEY')) "undo from Command Prompt" $out
+} finally {
+  $env:USERPROFILE = $savedProfile
+  foreach ($n in @('FAIRSHARE_KEY', 'GOOGLE_GEMINI_BASE_URL', 'GEMINI_API_KEY')) { [Environment]::SetEnvironmentVariable($n, $null, 'User') }
+  Remove-Item -Recurse -Force -LiteralPath $h -ErrorAction SilentlyContinue
+}
+
 Write-Output "RESULT fail=$script:fail"
 if ($script:fail) { exit 1 }
