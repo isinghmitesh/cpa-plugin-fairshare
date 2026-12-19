@@ -636,7 +636,10 @@ var setupScriptPS string
 // renderSetup fills in the proxy address and agy models. parseConfig has
 // already limited these values to characters that are safe inside both
 // scripts' quotes: no quotes, $, backticks or backslashes.
+// It also serves LF line endings whatever the build machine checked out: sh
+// reads "set -eu\r" as a bad option, which broke setup.sh in Windows builds.
 func renderSetup(script string, c Config) string {
+	script = strings.ReplaceAll(script, "\r\n", "\n")
 	return strings.NewReplacer(
 		"__FAIRSHARE_URL__", strings.TrimRight(strings.TrimSpace(c.PublicURL), "/"),
 		"__AGY_MODEL__", c.AgyModel,

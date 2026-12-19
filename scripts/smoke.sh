@@ -106,6 +106,8 @@ expect 200 '<title>Team usage</title>' "the usage page is served"
 
 req GET /v0/resource/plugins/fairshare/setup.sh ""
 expect 200 'FAIRSHARE_KEY' "setup.sh is served"
+if grep -q $'\r' "$W/body"; then fail "setup.sh is served with CRLF line endings, which sh rejects"; fi
+echo "ok: setup.sh has LF line endings"
 
 req GET /v0/resource/plugins/fairshare/setup.ps1 ""
 expect 200 'param(' "setup.ps1 is served"

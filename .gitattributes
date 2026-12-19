@@ -1,0 +1,3 @@
+# LF everywhere, Windows checkouts included. The plugin embeds setup.sh and
+# setup.ps1, and sh fails on a setup.sh with CRLF line endings.
+* text=auto eol=lf

@@ -80,6 +80,8 @@ curl -fsSL https://<proxy>/v0/resource/plugins/fairshare/setup.sh | FAIRSHARE_KE
 curl -fsSL https://<proxy>/v0/resource/plugins/fairshare/setup.sh | sh -s -- --undo
 ```
 
+On a Linux machine without curl, `wget -qO- <same URL> | FAIRSHARE_KEY=sk-team-... sh` does the same. The script checks the key with curl, or with wget when curl is missing.
+
 [setup.sh](setup.sh) checks the key against the proxy, saves it in `~/.config/fairshare/key` (mode 600), and configures each agent it finds:
 
 | Agent | What changes |
@@ -88,22 +90,26 @@ curl -fsSL https://<proxy>/v0/resource/plugins/fairshare/setup.sh | sh -s -- --u
 | Codex | `~/.codex/config.toml`: a `fairshare` model provider that reads the key file, made the default. A previous `model_provider` line is kept as a comment and restored on undo. |
 | Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/settings.json`: `modelProvider: "gemini"`, `model` from `agy_model`, and one custom model per `agy_models` entry. `~/.zshrc` or `~/.bashrc` gets `GOOGLE_GEMINI_BASE_URL` and a `GEMINI_API_KEY` read from the key file. |
 
-It copies each file to `<file>.fairshare-<time>` before changing it and leaves everything else in the file alone. Running it again gives the same result. Undo removes only what it added. Its only network request is the key check. It edits JSON with `osascript` on macOS, or with `node` or `python3`.
+It copies each file to `<file>.fairshare-<time>` before changing it and leaves everything else in the file alone. Running it again gives the same result. Undo removes only what it added. Its only network request is the key check. It edits JSON with `osascript` on macOS, or with `node` or `python3`. Every Mac has `osascript`. A Linux machine with neither `node` nor `python3` gets an error that asks for `python3`, and nothing changes.
 
-On Windows, a teammate runs this in PowerShell. It works in Windows PowerShell 5.1 and PowerShell 7:
+The plugin always serves `setup.sh` with LF line endings. Before v0.6.4, builds for Windows served it with CRLF, and `sh` stopped at `set: -\r: invalid option` without changing anything. On a proxy that still runs such a build, `curl -fsSL <URL> | tr -d '\r' | FAIRSHARE_KEY=sk-team-... sh` works.
+
+On Windows, a teammate pastes this into PowerShell, Command Prompt or Git Bash. It starts Windows PowerShell 5.1, which every Windows 10 and 11 machine has, so it needs nothing installed:
 
 ```powershell
-& ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Key sk-team-...
-& ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Undo
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Key sk-team-..."
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://<proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Undo"
 ```
+
+The first part turns on TLS 1.2 (3072), which Windows PowerShell 5.1 may leave off for https downloads. The line has no `$`, `%` or inner double quotes, so neither shell changes it. Execution policy doesn't apply, because no script file runs. Inside PowerShell 5.1 or 7 the part after `-Command` also works on its own.
 
 [setup.ps1](setup.ps1) makes the same changes in `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex` and `%USERPROFILE%\.gemini\antigravity-cli`, with three differences:
 
-- The key and the `agy` variables are Windows user environment variables: `FAIRSHARE_KEY`, `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL`. New terminals get them after the terminal app restarts. The PowerShell window that ran the script has them at once.
+- The key and the `agy` variables are Windows user environment variables: `FAIRSHARE_KEY`, `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL`. New terminals get them after the terminal app restarts.
 - Codex reads the key from `FAIRSHARE_KEY` (`env_key`), not from a key file.
 - If `GEMINI_API_KEY` or `GOOGLE_GEMINI_BASE_URL` already had a value, the script saves it in `%USERPROFILE%\.config\fairshare\setup-state`, and undo puts it back.
 
-It has its own small JSON reader and writer, so it needs nothing installed. For the same input it writes the same bytes as `setup.sh`. It keeps the line endings of `config.toml`. If Windows PowerShell 5.1 says it could not create a secure channel while downloading the script, run `[Net.ServicePointManager]::SecurityProtocol = 'Tls12'` first, or use PowerShell 7.
+It has its own small JSON reader and writer, so it needs nothing installed. For the same input it writes the same bytes as `setup.sh`. It keeps the line endings of `config.toml`.
 
 Neither script restores a JSON value it replaced. Undo removes `model` in `agy`'s settings and `ANTHROPIC_BASE_URL` in Claude's, even if they held something before.
 

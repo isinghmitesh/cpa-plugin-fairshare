@@ -309,6 +309,16 @@ func TestStoreLogo(t *testing.T) {
 	}
 }
 
+// A Windows checkout once gave the embedded setup.sh CRLF line endings, and
+// teammates' sh stopped at "set: -\r: invalid option".
+func TestRenderSetupServesLF(t *testing.T) {
+	got := renderSetup("#!/bin/sh\r\nset -eu\r\nBASE=\"${FAIRSHARE_URL:-__FAIRSHARE_URL__}\"\r\n", Config{PublicURL: "https://proxy.example.ts.net/"})
+	want := "#!/bin/sh\nset -eu\nBASE=\"${FAIRSHARE_URL:-https://proxy.example.ts.net}\"\n"
+	if got != want {
+		t.Errorf("renderSetup:\n got %q\nwant %q", got, want)
+	}
+}
+
 func TestSetupScript(t *testing.T) {
 	setup(t, "public_url: https://proxy.example.ts.net/\nagy_model: Gemini 4 Hydrogen (High)\nagy_models: [claude-opus-5-5, gpt-6.1-sol]\n")
 	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/setup.sh"})
@@ -331,6 +341,9 @@ func TestSetupScript(t *testing.T) {
 	}
 	if strings.Contains(body, "__FAIRSHARE_URL__") || strings.Contains(body, "__AGY_MODEL") {
 		t.Error("setup.sh still has a placeholder")
+	}
+	if strings.Contains(body, "\r") {
+		t.Error("setup.sh has a carriage return, and sh fails on CRLF line endings")
 	}
 
 	r = call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/setup.ps1"})

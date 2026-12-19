@@ -3,6 +3,7 @@
 #
 #   curl -fsSL <proxy>/v0/resource/plugins/fairshare/setup.sh | FAIRSHARE_KEY=sk-team-... sh
 #   curl -fsSL <proxy>/v0/resource/plugins/fairshare/setup.sh | sh -s -- --undo
+#   wget -qO- <proxy>/v0/resource/plugins/fairshare/setup.sh | FAIRSHARE_KEY=sk-team-... sh
 #
 # For each agent it finds in your home folder:
 #   Claude Code  ~/.claude/settings.json: ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN under "env".
@@ -286,7 +287,7 @@ agy_undo() {
 }
 
 # ---- main ----
-[ "$JSON_TOOL" = none ] && die "needs osascript (macOS), node or python3 to edit JSON settings"
+[ "$JSON_TOOL" = none ] && die "needs python3 or node to edit JSON settings. Install python3 (for example: sudo apt install python3) and run this again."
 
 if [ "$MODE" = undo ]; then
   KEY=$( [ -f "$KEYFILE" ] && cat "$KEYFILE" || true )
@@ -322,7 +323,18 @@ fi
 [ -n "$KEY" ] || die "no key given; run it with FAIRSHARE_KEY=sk-team-..."
 case "$KEY" in *[!A-Za-z0-9._-]*) die "that does not look like a team key" ;; esac
 
-code=$(curl -sS -o /dev/null -m 20 -w '%{http_code}' -H "Authorization: Bearer $KEY" "$BASE/v0/resource/plugins/fairshare/me" 2>/dev/null || true)
+ME="$BASE/v0/resource/plugins/fairshare/me"
+if command -v curl >/dev/null 2>&1; then
+  code=$(curl -sS -o /dev/null -m 20 -w '%{http_code}' -H "Authorization: Bearer $KEY" "$ME" 2>/dev/null || true)
+elif command -v wget >/dev/null 2>&1; then
+  # GNU wget and BusyBox wget both print "  HTTP/1.1 200 OK" lines with -S. Keep the last.
+  # GNU wget tries 20 times by default. BusyBox wget tries once and has no --tries.
+  tries=""
+  wget --help 2>&1 | grep -q -e '--tries' && tries="--tries=1"
+  code=$(wget -S -O /dev/null -T 20 $tries --header "Authorization: Bearer $KEY" "$ME" 2>&1 | awk '$1 ~ /^HTTP\// { c = $2 } END { print c }' || true)
+else
+  die "needs curl or wget to check the key"
+fi
 case "$code" in
   200) ;;
   401) die "the team proxy did not accept that key" ;;
