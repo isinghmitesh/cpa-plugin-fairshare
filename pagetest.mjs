@@ -7,6 +7,7 @@ class Node_ {
   setAttribute(name, value) { this[name] = String(value); }
   scrollIntoView() {}
   focus() {}
+  select() {}
   getBoundingClientRect() { return { left: 10, width: 240 }; }
   append(...ks) { for (const k of ks) { const n = typeof k === "string" ? Object.assign(new Node_("#text"), { textContent: k }) : k; n.parent = this; this.children.push(n); } }
   prepend(...ks) { const old = this.children; this.children = []; this.append(...ks); this.children.push(...old); }
@@ -17,7 +18,7 @@ class Node_ {
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
+function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
@@ -33,7 +34,7 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
     document: {
       documentElement: new Node_("html"),
       querySelector: s => {
-        if (s.startsWith("#out details")) return ids.out.find(n => n.className === "edit" && n.open || n.className === "form" && !n.hidden);
+        if (s.startsWith("#out details")) return ids.out.find(n => n.className === "edit" && n.open || n.className === "form" && !n.hidden || s.includes(".limitedit") && n.className === "limitedit");
         const id = s.slice(1); if (ids[id]) return ids[id]; return ids.out.find(n => n.id === id); },
       createElement: tag => new Node_(tag),
       createElementNS: (ns, tag) => new Node_(tag),
@@ -50,6 +51,7 @@ function makeEnv({ stored, usageStatus = 200, publicURL = "", weakEtag = false, 
         // The core compares If-Match strongly: W/"e1" does not match "e1".
         const im = opts.headers?.["If-Match"];
         if (conflict || (im && im !== '"e1"')) return resp(412, { error: "precondition failed" });
+        if (putStatus !== 200) return resp(putStatus, { error: "write failed" });
         Object.assign(cfg, JSON.parse(opts.body)); return resp(200, {});
       }
       return resp(404, {});
@@ -368,6 +370,78 @@ await run("validate limits and save defaults", { stored: MK }, async ({ api, cfg
   assert(!calls.some(c => c.method === "PUT"), "invalid defaults saved");
   await api.saveDefaults("1.25", "10", "0", "5");
   assert(cfg.limit_5h === 1.25 && cfg.limit_7d === 10 && cfg.max_concurrent === 0 && cfg.rpm === 5, "defaults not saved");
+});
+const limitButton = (ids, label) => ids.out.find(n => n.tagName === "button" && n.className === "limit" && n.ariaLabel.startsWith(label));
+const limitBox = ids => ids.out.find(n => n.tagName === "input" && n.className === "limit");
+const enter = box => box.onkeydown({ key: "Enter", preventDefault() {} });
+const editorButton = (ids, label) => ids.out.find(n => n.className === "limitedit").find(n => n.tagName === "button" && n.textContent === label);
+await run("click a dollar limit, then Save or Enter to change it", { stored: MK }, async ({ ids, cfg, calls }) => {
+  const puts = () => calls.filter(c => c.method === "PUT").length;
+  const five = limitButton(ids, "Change alice's 5h limit");
+  assert(five?.textContent === "of $40" && five.ariaLabel === "Change alice's 5h limit, now $40", "5h button " + five?.textContent);
+  five.onclick();
+  assert(limitBox(ids)?.value === 40 && !limitButton(ids, "Change alice's 5h limit"), "box should replace the button, filled with the team default");
+  assert(editorButton(ids, "Save") && editorButton(ids, "Cancel"), "Save and Cancel missing");
+  await editorButton(ids, "Save").onclick();
+  assert(puts() === 0 && limitButton(ids, "Change alice's 5h limit") && !limitBox(ids), "unchanged value saved or box left open");
+
+  limitButton(ids, "Change alice's 5h limit").onclick();
+  limitBox(ids).value = "120";
+  assert(!limitBox(ids).onblur, "leaving the box must not save");
+  await editorButton(ids, "Save").onclick();
+  assert(cfg.users[0].limit_5h === 120 && cfg.limit_5h === 40, "own limit not saved: " + JSON.stringify(cfg.users[0]));
+  assert(ids.msg.className === "ok" && ids.msg.textContent === "alice's 5h limit is now $120.", "message: " + ids.msg.textContent);
+  assert(!limitBox(ids), "box should close after a save");
+
+  limitButton(ids, "Change alice's 5h limit").onclick();
+  assert(limitBox(ids).value === 120, "box should show the person's own limit");
+  limitBox(ids).value = "";
+  await enter(limitBox(ids));
+  assert(!("limit_5h" in cfg.users[0]) && ids.msg.textContent === "alice now uses the team 5h limit.", "clearing did not restore the default");
+
+  const before = puts();
+  limitButton(ids, "Change alice's 7d limit").onclick();
+  limitBox(ids).value = "999";
+  limitBox(ids).onkeydown({ key: "Escape", preventDefault() {} });
+  assert(puts() === before && !limitBox(ids) && limitButton(ids, "Change alice's 7d limit"), "Escape should cancel");
+  limitButton(ids, "Change alice's 7d limit").onclick();
+  limitBox(ids).value = "999";
+  editorButton(ids, "Cancel").onclick();
+  assert(puts() === before && !limitBox(ids) && limitButton(ids, "Change alice's 7d limit"), "Cancel should close without saving");
+
+  limitButton(ids, "Change alice's 7d limit").onclick();
+  limitBox(ids).value = "-5";
+  await editorButton(ids, "Save").onclick();
+  assert(puts() === before && ids.msg.className === "err" && ids.msg.textContent.includes("7d limit must be a number"), "negative saved: " + ids.msg.textContent);
+  assert(limitBox(ids)?.value === "-5" && !limitBox(ids).disabled, "a refused amount should stay in the box to fix");
+
+  limitBox(ids).value = "0";
+  await editorButton(ids, "Save").onclick();
+  assert(cfg.users[0].limit_7d === 0 && ids.msg.textContent === "alice now has no 7d limit.", "zero should mean no limit for alice");
+});
+await run("a failed save keeps the box open for another try", { stored: MK, putStatus: 500 }, async ({ ids }) => {
+  limitButton(ids, "Change alice's 5h limit").onclick();
+  limitBox(ids).value = "75";
+  await editorButton(ids, "Save").onclick();
+  assert(ids.msg.className === "err" && ids.msg.textContent.startsWith("Save failed: HTTP 500"), "message: " + ids.msg.textContent);
+  assert(limitBox(ids)?.value === "75" && !limitBox(ids).disabled && !editorButton(ids, "Save").disabled, "box closed or still locked");
+});
+await run("minute refresh waits while a limit box is open", { stored: MK }, async ({ ids, calls, handlers }) => {
+  const before = calls.length;
+  limitButton(ids, "Change alice's 5h limit").onclick();
+  handlers.tick();
+  assert(calls.length === before && limitBox(ids), "refreshed and dropped the open box");
+  editorButton(ids, "Cancel").onclick();
+  handlers.tick(); await flush();
+  assert(calls.length > before, "refresh did not resume after Cancel");
+});
+await run("a person without a limit shows no limit as the button", { stored: MK, users: [{ ...seriesUser("alice", 1), limit_5h: 0 }] }, async ({ ids }) => {
+  const five = limitButton(ids, "Change alice's 5h limit");
+  assert(five?.textContent === "no limit" && five.parent.find(n => n.text === " · "), "no limit button " + five?.textContent);
+});
+await run("teammates cannot click their limits", {}, async ({ ids }) => {
+  ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
+  assert(ids.who.textContent === "zoe" && !ids.out.find(n => n.className === "limit"), "teammate got a limit button");
 });
 await run("limit thresholds and status priority", {}, async ({ api }) => {
   assert(api.level(79.9) === "" && api.level(80) === "warn" && api.level(100) === "full", "thresholds");
