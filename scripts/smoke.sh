@@ -5,7 +5,9 @@
 #   scripts/smoke.sh <cli-proxy-api binary> <plugin library> <goos> <goarch> [command...]
 #
 # If a command follows, it runs after the checks pass, while the core is still
-# up, with FAIRSHARE_URL and FAIRSHARE_KEY set to the core and a working key.
+# up, with FAIRSHARE_URL and FAIRSHARE_KEY set to the core and a working key, and
+# FAIRSHARE_SCRIPTS set to a local address that serves this checkout's setup.sh
+# and setup.ps1 the way GitHub serves them to teammates.
 #
 # Everything lives in a temporary folder that is deleted afterwards. No upstream
 # accounts are configured, so no model request leaves the machine.
@@ -73,9 +75,11 @@ for _ in $(seq 1 60); do
 done
 
 # req <method> <path> <key> [body]: sets CODE and BODY
+# REQ_HEADER adds one more request header. Response headers go to $W/headers.
 req() {
-  local args=(-sS -o "$W/body" -w '%{http_code}' -X "$1" "$URL$2")
+  local args=(-sS -o "$W/body" -D "$W/headers" -w '%{http_code}' -X "$1" "$URL$2")
   [ -n "${3:-}" ] && args+=(-H "Authorization: Bearer $3")
+  [ -n "${REQ_HEADER:-}" ] && args+=(-H "$REQ_HEADER")
   [ -n "${4:-}" ] && args+=(-H 'Content-Type: application/json' -d "$4")
   CODE=$(curl "${args[@]}") || fail "curl $1 $2"
   BODY=$(cat "$W/body")
@@ -95,22 +99,27 @@ node -e '
 ' "$BODY" || fail "fairshare is not registered"
 echo "ok: the core loaded and registered fairshare"
 
-req GET /v0/resource/plugins/fairshare/me "$ON"
-expect 200 '"smoke-on"' "a team key reads its own usage"
+REQ_HEADER="X-Fairshare-Usage: 1" req GET /v1/models "$ON"
+expect 200 '"smoke-on"' "a team key reads its own usage from the model list"
+grep -qi '^X-Fairshare-Usage: 1' "$W/headers" || fail "the usage answer lacks its X-Fairshare-Usage header"
 
-req GET /v0/resource/plugins/fairshare/me sk-team-notarealkeynotarealkey
-expect 401 'unknown key' "an unknown key is refused"
+REQ_HEADER="X-Fairshare-Usage: 1" req GET /v1/models sk-team-notarealkeynotarealkey
+[ "$CODE" = 401 ] || fail "an unknown key got its model list: HTTP $CODE"
+echo "ok: the core refuses an unknown key before the plugin answers"
+
+req GET /v1/models "$ON"
+expect 200 '"object"' "without the header the model list is the core's own"
+case "$BODY" in *smoke-on*) fail "the plugin changed a plain model list: ${BODY:0:300}" ;; esac
 
 req GET /v0/resource/plugins/fairshare/usage ""
 expect 200 '<title>Team usage</title>' "the usage page is served"
 
-req GET /v0/resource/plugins/fairshare/setup.sh ""
-expect 200 'FAIRSHARE_KEY' "setup.sh is served"
-if grep -q $'\r' "$W/body"; then fail "setup.sh is served with CRLF line endings, which sh rejects"; fi
-echo "ok: setup.sh has LF line endings"
-
-req GET /v0/resource/plugins/fairshare/setup.ps1 ""
-expect 200 'param(' "setup.ps1 is served"
+# The plugin store allows only static pages on the public resource routes.
+for gone in me setup.sh setup.ps1; do
+  req GET "/v0/resource/plugins/fairshare/$gone" "$ON"
+  [ "$CODE" = 404 ] || fail "/v0/resource/plugins/fairshare/$gone is still served: HTTP $CODE"
+done
+echo "ok: the only resource route is the usage page"
 
 chat='{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"hi"}]}'
 req POST /v1/chat/completions "$OFF" "$chat"
@@ -124,6 +133,21 @@ echo "ok: an allowed person's request passes the plugin (HTTP $CODE, no upstream
 echo "smoke test passed on $OS/$ARCH"
 
 if [ $# -gt 4 ]; then
+  # Serves setup.sh and setup.ps1 as raw.githubusercontent.com does: the
+  # committed bytes as text/plain.
+  SPORT=$((PORT + 1))
+  node -e '
+    const fs = require("fs"), path = require("path");
+    require("http").createServer((q, s) => {
+      const f = path.basename(q.url);
+      if (f !== "setup.sh" && f !== "setup.ps1") { s.writeHead(404); return s.end(); }
+      s.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      s.end(fs.readFileSync(path.join(process.argv[1], f)));
+    }).listen(+process.argv[2], "127.0.0.1");
+  ' "$(native "$PWD")" "$SPORT" &
+  SPID=$!
+  for _ in $(seq 1 20); do curl -fsS -o /dev/null "http://127.0.0.1:$SPORT/setup.ps1" 2>/dev/null && break; sleep 0.5; done
   echo "--- running: ${*:5}"
-  FAIRSHARE_URL=$URL FAIRSHARE_KEY=$ON "${@:5}" || fail "${*:5}"
+  FAIRSHARE_URL=$URL FAIRSHARE_KEY=$ON FAIRSHARE_SCRIPTS="http://127.0.0.1:$SPORT/" "${@:5}" || { kill "$SPID" 2>/dev/null; fail "${*:5}"; }
+  kill "$SPID" 2>/dev/null || true
 fi

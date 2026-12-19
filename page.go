@@ -3,8 +3,9 @@ package main
 // markPath draws the Fair Share mark, three bars on a 22 by 22 grid.
 const markPath = "M1 4a2 2 0 0 1 2-2h16v5H1zm0 5h13v5H1zm0 7h8v5H3a2 2 0 0 1-2-2z"
 
-// usagePage is served at /v0/resource/plugins/fairshare/usage.
-// Teammates sign in with their own key and see their usage.
+// usagePage is served at /v0/resource/plugins/fairshare/usage, the same bytes
+// for every request. Teammates sign in with their own key and see their usage,
+// which the plugin returns on GET /v1/models when asked with X-Fairshare-Usage.
 // Admins sign in with the management key; the page then reads and writes
 // plugins.configs.fairshare through the core's own v8 config API.
 // No external scripts, fonts or images. Works from 320px wide upwards, and
@@ -463,17 +464,24 @@ async function load(first) {
   try {
     if (first) msg("Loading...");
     if (!admin) {
-      const r = await api("me");
+      // The plugin answers this model-list request with the caller's own
+      // usage. The core checks the key first, as for any API request.
+      const r = await api("/v1/models", { headers: { "X-Fairshare-Usage": "1" } });
       if (requestKey !== key) return;
       if (!r.ok) {
         signOut();
         return msg("That key was not accepted.", "err");
       }
+      if (r.headers.get("X-Fairshare-Usage") !== "1") {
+        signOut();
+        return msg("The proxy accepts that key, but it is not a Fair Share key. Use the key an admin gave you.", "err");
+      }
       const me = await r.json();
       if (requestKey !== key) return;
       render([me]);
+      const s = me.setup || {};
       $("#out").append(el("h2", {}, "Set up your coding agents"),
-        el("div", { className: "card" }, setupBlock(location.origin, key, "")));
+        el("div", { className: "card" }, setupBlock(publicBase(s.public_url), key, s.agy_model, s.agy_models)));
       signedIn(me.name || "Teammate");
       return msg("");
     }
@@ -1151,17 +1159,22 @@ async function addUser(name) {
   const next = structuredClone(cfg);
   next.users.push({ name, key: newKey });
   if (!(await put(next))) return false;
-  // Inside the app the page runs on 127.0.0.1, which teammates cannot reach.
-  const base = (typeof cfg.public_url === "string" && /^https?:\/\//.test(cfg.public_url.trim()))
-    ? cfg.public_url.trim().replace(/\/+$/, "") : location.origin;
   // The add dialog closes onto this card, so it can take focus.
   const card = el("div", { className: "card newkey", tabIndex: -1 },
     el("p", {}, "Added " + name + ". Send them this. The key is shown only here."),
-    setupBlock(base, newKey, typeof cfg.agy_model === "string" ? cfg.agy_model : ""));
+    setupBlock(publicBase(cfg.public_url), newKey, cfg.agy_model, cfg.agy_models));
   $("#newkey").replaceChildren(card);
   openers.set("newkey", card);
   msg("");
   return true;
+}
+
+// The address teammates reach the proxy at: public_url, or else this page's
+// own address. Inside the app the page runs on 127.0.0.1, which teammates
+// cannot reach, so the app's owner sets public_url.
+function publicBase(u) {
+  return typeof u === "string" && /^https?:\/\/[A-Za-z0-9:\/._-]+$/.test(u.trim())
+    ? u.trim().replace(/\/+$/, "") : location.origin;
 }
 
 function copyButton(label, value, aria) {
@@ -1176,24 +1189,34 @@ function copyButton(label, value, aria) {
 const codeBox = (title, value, aria) => el("div", { className: "code" },
   el("div", { className: "ch" }, el("span", {}, title), copyButton("Copy", value, aria)), el("pre", {}, value));
 
-// The one-line installers are setup.sh and setup.ps1, served by this plugin.
+// The one-line installers run setup.sh and setup.ps1 from this plugin's GitHub
+// repository, at the tag of the running version. The plugin doesn't serve them:
+// its resource routes are public, and the plugin store allows only static
+// pages there. The line passes the proxy address, the key and the agy models.
 // They configure whichever of Claude Code, Codex and agy the person has installed.
 // The Windows line starts Windows PowerShell itself, so it works when pasted into
-// PowerShell, Command Prompt or Git Bash. It has no $, " or % inside the quotes.
+// PowerShell, Command Prompt or Git Bash. It has no $, " or % inside the quotes,
+// and the values in single quotes have no quotes of their own.
 // 3072 turns on TLS 1.2, which Windows PowerShell 5.1 may leave off for https.
-function setupBlock(base, k, agyModel) {
-  const script = base + "/v0/resource/plugins/fairshare/setup.sh";
-  const oneLine = "curl -fsSL " + script + " | FAIRSHARE_KEY=" + k + " sh";
+const SCRIPTS = "{{scripts}}";
+function setupBlock(base, k, agyModel, agyModels) {
+  const label = typeof agyModel === "string" && /^[A-Za-z0-9 ._()-]+$/.test(agyModel) ? agyModel : "";
+  const pool = (Array.isArray(agyModels) ? agyModels : []).filter(m => typeof m === "string" && /^[A-Za-z0-9._:-]+$/.test(m)).join(" ");
+  const shVars = "FAIRSHARE_URL=" + base + " FAIRSHARE_KEY=" + k +
+    (label ? " FAIRSHARE_AGY_MODEL='" + label + "'" : "") + (pool ? " FAIRSHARE_AGY_MODELS='" + pool + "'" : "");
+  const script = SCRIPTS + "setup.sh";
+  const oneLine = "curl -fsSL " + script + " | " + shVars + " sh";
   const ps = arg => "powershell -NoProfile -Command \"[Net.ServicePointManager]::SecurityProtocol = " +
     "[Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm " +
-    base + "/v0/resource/plugins/fairshare/setup.ps1))) " + arg + "\"";
-  const psLine = ps("-Key " + k);
+    SCRIPTS + "setup.ps1))) " + arg + "\"";
+  const psLine = ps("-Url " + base + " -Key " + k +
+    (label ? " -AgyModel '" + label + "'" : "") + (pool ? " -AgyModels '" + pool + "'" : ""));
   const text = [
     "Key: " + k, "",
     "One-step setup. It configures Claude Code, Codex and agy, whichever are installed.",
     "Mac or Linux, in a terminal:",
     "  " + oneLine,
-    "  Without curl: wget -qO- " + script + " | FAIRSHARE_KEY=" + k + " sh",
+    "  Without curl: wget -qO- " + script + " | " + shVars + " sh",
     "  Undo: curl -fsSL " + script + " | sh -s -- --undo",
     "Windows, in PowerShell or Command Prompt:",
     "  " + psLine,
@@ -1203,7 +1226,7 @@ function setupBlock(base, k, agyModel) {
     "Codex and other OpenAI-compatible tools:", "  base URL: " + base + "/v1", "  API key:  " + k, "",
     "Antigravity CLI (agy):", "  export GOOGLE_GEMINI_BASE_URL=" + base, "  export GEMINI_API_KEY=" + k,
     "  in ~/.gemini/antigravity-cli/settings.json set \"modelProvider\": \"gemini\"" +
-      (agyModel ? " and \"model\": \"" + agyModel + "\"" : ", then pick a model with /model"), "",
+      (label ? " and \"model\": \"" + label + "\"" : ", then pick a model with /model"), "",
     "Usage page: " + base + "/v0/resource/plugins/fairshare/usage",
   ].join("\n");
   return el("div", { className: "setup" },

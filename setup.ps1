@@ -1,8 +1,12 @@
 # Team proxy setup for Claude Code, Codex and the Antigravity CLI (agy) on Windows.
 # Works in Windows PowerShell 5.1 and PowerShell 7. Paste into PowerShell:
 #
-#   & ([scriptblock]::Create((irm <proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Key sk-team-...
-#   & ([scriptblock]::Create((irm <proxy>/v0/resource/plugins/fairshare/setup.ps1))) -Undo
+#   & ([scriptblock]::Create((irm <this file's URL>))) -Url https://<proxy> -Key sk-team-...
+#   & ([scriptblock]::Create((irm <this file's URL>))) -Undo
+#
+# The usage page gives each person this line with their key, the proxy address and
+# the agy models (-AgyModel, -AgyModels) filled in. It downloads this file from
+# GitHub at the tag of the plugin version the proxy runs.
 #
 # For each agent it finds:
 #   Claude Code  %USERPROFILE%\.claude\settings.json: ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN under "env".
@@ -13,20 +17,16 @@
 # Environment variables are set for your Windows user, so new terminals get them. -Undo puts back
 # any value they replaced. Each file is copied to <file>.fairshare-<time> before it changes.
 # Run it again to change the key. The only network request is the key check against the team proxy.
-param([string]$Key = "", [switch]$Undo)
+param([string]$Key = "", [switch]$Undo, [string]$Url = "", [string]$AgyModel = "", [string]$AgyModels = "")
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$Base = '__FAIRSHARE_URL__'
-$AgyModel = '__AGY_MODEL__'
-$AgyModels = '__AGY_MODELS__'
-if ($env:FAIRSHARE_URL) { $Base = $env:FAIRSHARE_URL }
-if ($null -ne $env:FAIRSHARE_AGY_MODEL) { $AgyModel = $env:FAIRSHARE_AGY_MODEL }
-if ($null -ne $env:FAIRSHARE_AGY_MODELS) { $AgyModels = $env:FAIRSHARE_AGY_MODELS }
-if ($Base.StartsWith("__")) { $Base = "" }
-if ($AgyModel.StartsWith("__")) { $AgyModel = "" }
-if ($AgyModels.StartsWith("__")) { $AgyModels = "" }
+# Arguments win over the FAIRSHARE_* variables, which setup.sh reads too.
+$Base = $Url
+if (-not $Base -and $env:FAIRSHARE_URL) { $Base = $env:FAIRSHARE_URL }
+if (-not $PSBoundParameters.ContainsKey("AgyModel") -and $env:FAIRSHARE_AGY_MODEL) { $AgyModel = $env:FAIRSHARE_AGY_MODEL }
+if (-not $PSBoundParameters.ContainsKey("AgyModels") -and $env:FAIRSHARE_AGY_MODELS) { $AgyModels = $env:FAIRSHARE_AGY_MODELS }
 
 $H = $env:USERPROFILE
 if (-not $H) { $H = $HOME }
@@ -513,7 +513,7 @@ function Invoke-Setup {
   # Windows PowerShell 5.1 may not offer TLS 1.2 by default. PowerShell 7 ignores this.
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
   try {
-    $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri ($Base + "/v0/resource/plugins/fairshare/me") -Headers @{ Authorization = ("Bearer " + $Key) }
+    $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri ($Base + "/v1/models") -Headers @{ Authorization = ("Bearer " + $Key) }
     $code = [int]$r.StatusCode
   } catch {
     $resp = $_.Exception.Response
@@ -545,7 +545,7 @@ function Invoke-Setup {
   if (-not $found) { Say "  No supported agents found. Install one and run this again." }
   Say "Done. This window is ready. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new variables."
   Say ("Backups end in .fairshare-" + $Stamp + ". To undo:")
-  Say ("  & ([scriptblock]::Create((irm " + $Base + "/v0/resource/plugins/fairshare/setup.ps1))) -Undo")
+  Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.ps1))) -Undo"
 }
 
 try {

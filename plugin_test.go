@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"html"
 	"os"
 	"path/filepath"
@@ -227,19 +228,107 @@ func TestGlob(t *testing.T) {
 
 func TestManagement(t *testing.T) {
 	setup(t, "")
-	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/me",
-		"Headers": map[string][]string{"Authorization": {"Bearer " + aliceKey}}})
-	if r["StatusCode"].(float64) != 200 {
-		t.Fatalf("me: %v", r)
-	}
-	r = call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/me",
-		"Headers": map[string][]string{"Authorization": {"Bearer nope"}}})
-	if r["StatusCode"].(float64) != 401 {
-		t.Fatalf("me with bad key: %v", r)
-	}
-	r = call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/management/fairshare/usage"})
+	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/management/fairshare/usage"})
 	if r["StatusCode"].(float64) != 200 {
 		t.Fatalf("admin usage: %v", r)
+	}
+}
+
+// Resource routes are public, and the plugin store allows only static pages
+// there: the usage page, never usage data or setup scripts.
+func TestOnlyThePageIsAResource(t *testing.T) {
+	setup(t, "")
+	raw, err := registerManagement()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg struct {
+		Result struct{ Resources []struct{ Path string } }
+	}
+	if err := json.Unmarshal(raw, &reg); err != nil || len(reg.Result.Resources) != 1 || reg.Result.Resources[0].Path != "usage" {
+		t.Fatalf("resources should be the usage page only: %s", raw)
+	}
+	for _, p := range []string{"me", "setup.sh", "setup.ps1"} {
+		r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/" + p,
+			"Headers": map[string][]string{"Authorization": {"Bearer " + aliceKey}}})
+		if r["StatusCode"].(float64) != 404 {
+			t.Errorf("%s should not be served: %v", p, r)
+		}
+	}
+}
+
+// modelListFrame is a model-list response as the core hands it to response
+// interceptors, with Kind as the first field.
+type modelListFrame struct {
+	Kind           string
+	RequestHeaders map[string][]string
+	Body           []byte
+	StatusCode     int
+	Metadata       map[string]any
+}
+
+func modelList(t *testing.T, kind, principal string, ask bool) map[string]any {
+	t.Helper()
+	h := map[string][]string{"Authorization": {"Bearer x"}}
+	if ask {
+		h["X-Fairshare-Usage"] = []string{"1"}
+	}
+	return call(t, "response.intercept_after", modelListFrame{Kind: kind, RequestHeaders: h,
+		Body: []byte(`{"object":"list","data":[]}`), StatusCode: 200,
+		Metadata: map[string]any{"caller_scope": callerScopeFor(principal)}})
+}
+
+func TestTeammateUsageOnModelList(t *testing.T) {
+	setup(t, "public_url: https://proxy.example.ts.net/\nagy_model: Gemini 4 Hydrogen (High)\nagy_models: [claude-opus-5-5, gpt-6.1-sol]\n")
+	caps := registration(maxSchema)["capabilities"].(map[string]any)
+	if caps["response_interceptor"] != true || caps["response_interceptor_omit_request_bodies"] != true {
+		t.Fatalf("response interceptor not declared: %v", caps)
+	}
+	usage(t, "fairshare:alice", "a", "claude-sonnet-5-5", 100_000, 0)
+	r := modelList(t, "model_list", "fairshare:alice", true)
+	raw, err := base64.StdEncoding.DecodeString(fmt.Sprint(r["Body"]))
+	var me teammateReport
+	if err != nil || json.Unmarshal(raw, &me) != nil {
+		t.Fatalf("no usage in the model list: %v", r)
+	}
+	if me.Name != "alice" || me.Spend5h != 0.2 || strings.Contains(string(raw), "bob") {
+		t.Errorf("wrong usage: %s", raw)
+	}
+	want := setupSettings{"https://proxy.example.ts.net", "Gemini 4 Hydrogen (High)", []string{"claude-opus-5-5", "gpt-6.1-sol"}}
+	if fmt.Sprint(me.Setup) != fmt.Sprint(want) {
+		t.Errorf("setup settings: got %+v, want %+v", me.Setup, want)
+	}
+	if h, _ := r["Headers"].(map[string]any); fmt.Sprint(h["X-Fairshare-Usage"]) != "[1]" {
+		t.Errorf("the page tells usage from a model list by this header: %v", r["Headers"])
+	}
+	// Everything else passes through untouched.
+	for name, r := range map[string]map[string]any{
+		"no header":    modelList(t, "model_list", "fairshare:alice", false),
+		"unknown key":  modelList(t, "model_list", "someone-else", true),
+		"model reply":  modelList(t, "execution", "fairshare:alice", true),
+		"count tokens": modelList(t, "count_tokens", "fairshare:alice", true),
+	} {
+		if len(r) != 0 {
+			t.Errorf("%s: response changed: %v", name, r)
+		}
+	}
+}
+
+// Teammates download the setup scripts from GitHub at the plugin's release
+// tag, so the script that runs is the one published with that version.
+func TestScriptsURL(t *testing.T) {
+	for v, want := range map[string]string{
+		"0.7.0":     "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v0.7.0/",
+		"12.0.3":    "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v12.0.3/",
+		"0.0.0-dev": "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/",
+		"":          "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/",
+	} {
+		if got := scriptsURL(v); got != want {
+			t.Errorf("scriptsURL(%q) = %s, want %s", v, got, want)
+		}
+	}
+	if !strings.Contains(string(usagePageHTML), `const SCRIPTS = "`+scriptsURL(pluginVersion)+`";`) {
+		t.Error("usage page does not use this version's scripts")
 	}
 }
 
@@ -307,70 +396,29 @@ func TestStoreLogo(t *testing.T) {
 	}
 }
 
-// A Windows checkout once gave the embedded setup.sh CRLF line endings, and
-// teammates' sh stopped at "set: -\r: invalid option".
-func TestRenderSetupServesLF(t *testing.T) {
-	got := renderSetup("#!/bin/sh\r\nset -eu\r\nBASE=\"${FAIRSHARE_URL:-__FAIRSHARE_URL__}\"\r\n", Config{PublicURL: "https://proxy.example.ts.net/"})
-	want := "#!/bin/sh\nset -eu\nBASE=\"${FAIRSHARE_URL:-https://proxy.example.ts.net}\"\n"
-	if got != want {
-		t.Errorf("renderSetup:\n got %q\nwant %q", got, want)
-	}
-}
-
-func TestSetupScript(t *testing.T) {
-	setup(t, "public_url: https://proxy.example.ts.net/\nagy_model: Gemini 4 Hydrogen (High)\nagy_models: [claude-opus-5-5, gpt-6.1-sol]\n")
-	r := call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/setup.sh"})
-	if r["StatusCode"].(float64) != 200 {
-		t.Fatalf("setup.sh: %v", r)
-	}
-	raw, err := base64.StdEncoding.DecodeString(r["Body"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(raw)
-	for _, want := range []string{
-		`BASE="${FAIRSHARE_URL:-https://proxy.example.ts.net}"`,
-		`AGY_MODEL="${FAIRSHARE_AGY_MODEL-Gemini 4 Hydrogen (High)}"`,
-		`AGY_MODELS="${FAIRSHARE_AGY_MODELS-claude-opus-5-5 gpt-6.1-sol}"`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("setup.sh is missing %s", want)
+// The setup scripts are plain files that teammates download from GitHub. sh
+// stops at "set: -\r: invalid option" on CRLF line endings, and Windows
+// PowerShell 5.1 reads a download without a byte order mark as Latin-1 in some
+// paths, so both stay LF-only ASCII.
+func TestSetupScriptFiles(t *testing.T) {
+	for _, name := range []string{"setup.sh", "setup.ps1"} {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if strings.Contains(body, "__FAIRSHARE_URL__") || strings.Contains(body, "__AGY_MODEL") {
-		t.Error("setup.sh still has a placeholder")
-	}
-	if strings.Contains(body, "\r") {
-		t.Error("setup.sh has a carriage return, and sh fails on CRLF line endings")
-	}
-
-	r = call(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/resource/plugins/fairshare/setup.ps1"})
-	if r["StatusCode"].(float64) != 200 {
-		t.Fatalf("setup.ps1: %v", r)
-	}
-	raw, err = base64.StdEncoding.DecodeString(r["Body"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = string(raw)
-	for _, want := range []string{
-		`$Base = 'https://proxy.example.ts.net'`,
-		`$AgyModel = 'Gemini 4 Hydrogen (High)'`,
-		`$AgyModels = 'claude-opus-5-5 gpt-6.1-sol'`,
-		`param([string]$Key = "", [switch]$Undo)`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("setup.ps1 is missing %s", want)
+		body := string(raw)
+		for i, c := range body {
+			if c > 126 || (c < 32 && c != '\n' && c != '\t') {
+				t.Fatalf("%s has a character other than LF-only ASCII at byte %d", name, i)
+			}
 		}
-	}
-	if strings.Contains(body, "__FAIRSHARE_URL__") || strings.Contains(body, "__AGY_MODEL") {
-		t.Error("setup.ps1 still has a placeholder")
-	}
-	// Windows PowerShell 5.1 reads a response without a byte order mark as
-	// Latin-1 in some paths, so the script stays ASCII.
-	for i, c := range body {
-		if c > 126 || (c < 32 && c != '\n' && c != '\r' && c != '\t') {
-			t.Fatalf("setup.ps1 has a non-ASCII character at byte %d", i)
+		for _, gone := range []string{"__FAIRSHARE_URL__", "__AGY_MODEL", "/v0/resource/plugins/"} {
+			if strings.Contains(body, gone) {
+				t.Errorf("%s still mentions %s", name, gone)
+			}
+		}
+		if !strings.Contains(body, "/v1/models") {
+			t.Errorf("%s does not check the key on /v1/models", name)
 		}
 	}
 }
@@ -503,7 +551,12 @@ func TestSeriesReports(t *testing.T) {
 		return string(raw)
 	}
 	var me report
-	raw := get("/v0/resource/plugins/fairshare/me", &me)
+	r := modelList(t, "model_list", "fairshare:alice", true)
+	body, _ := base64.StdEncoding.DecodeString(fmt.Sprint(r["Body"]))
+	if json.Unmarshal(body, &me) != nil {
+		t.Fatalf("bad report: %s", body)
+	}
+	raw := string(body)
 	if strings.Contains(raw, "bob") || me.Name != "alice" || me.SeriesEnd == 0 || me.BucketSeconds != 600 || len(me.Series) != 31 || sum(me.Series) != (bucket{0.2, 1}) || me.SeriesEnd%600000 != 0 {
 		t.Fatalf("unexpected personal series: %s", raw)
 	}

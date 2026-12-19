@@ -44,13 +44,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # No darwin/amd64: there the core crashes on its first call into the plugin,
-        # likely because both Go runtimes use the same fixed thread-local slot.
+        # No darwin/amd64. There the core crashes on its first call into the plugin:
+        # "unexpected return pc for runtime.cgocallback", then "fatal error: unknown
+        # caller pc". The plugin's Go runtime finds the core's goroutine (g) in the
+        # thread-local slot, likely because both runtimes use the same fixed slot on
+        # Intel Macs. It happens with core 8.1.29 on macos-15-intel and with 8.1.31
+        # under Rosetta. The store's own jshandler 1.2.0 darwin_amd64 build fails
+        # the core's load check there too: "fatal error: bad sweepgen in refill".
         include:
           - { goos: linux, goarch: amd64, runner: ubuntu-24.04, ext: so, core: linux_amd64.tar.gz, exe: cli-proxy-api }
           - { goos: linux, goarch: arm64, runner: ubuntu-24.04-arm, ext: so, core: linux_aarch64.tar.gz, exe: cli-proxy-api }
           - { goos: darwin, goarch: arm64, runner: macos-15, ext: dylib, core: darwin_aarch64.tar.gz, exe: cli-proxy-api }
           - { goos: windows, goarch: amd64, runner: windows-2025, ext: dll, core: windows_amd64.zip, exe: cli-proxy-api.exe }
+          - { goos: windows, goarch: arm64, runner: windows-11-arm, ext: dll, core: windows_aarch64.zip, exe: cli-proxy-api.exe }
     defaults:
       run:
         shell: bash
@@ -62,6 +68,23 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+
+      # cgo on windows/arm64 needs a MinGW C compiler for ARM64, which the
+      # runner image doesn't include. llvm-mingw provides one. Its CC applies
+      # to the build and to the SQLite test below.
+      - name: ARM64 MinGW C compiler
+        if: matrix.goos == 'windows' && matrix.goarch == 'arm64'
+        env:
+          LLVM_MINGW: llvm-mingw-20261215-ucrt-aarch64
+          LLVM_MINGW_SHA256: 229e7ee3a76c1a8a1814691508bbd1671976262f7b63b9c260aeac3bad047bc6
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o "$LLVM_MINGW.zip" "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$LLVM_MINGW.zip"
+          echo "$LLVM_MINGW_SHA256  $LLVM_MINGW.zip" | sha256sum -c -
+          7z x -y -bd "$LLVM_MINGW.zip" >/dev/null
+          cc=$(cygpath -m "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang.exe")
+          "$cc" --version
+          echo "CC=$cc" >> "$GITHUB_ENV"
 
       - name: Version
         run: |
@@ -104,7 +127,7 @@ jobs:
 
       - name: setup.ps1 on Windows PowerShell 5.1 and PowerShell 7
         if: matrix.goos == 'windows'
-        run: bash scripts/smoke.sh "$CORE" "$LIB" windows amd64 pwsh -NoProfile -File setuptest/windows.ps1
+        run: bash scripts/smoke.sh "$CORE" "$LIB" windows ${{ matrix.goarch }} pwsh -NoProfile -File setuptest/windows.ps1
 
       - name: Package
         run: go run ./scripts/package -library "$LIB" -archive "$ARCHIVE"
@@ -138,4 +161,4 @@ jobs:
           cat checksums.txt
           gh release create "$GITHUB_REF_NAME" ./*.zip checksums.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes "Built and tested by this workflow on Linux (amd64, arm64), macOS on Apple silicon (arm64) and Windows (amd64). Install it from the CLIProxyAPI plugin store as the README describes, or unzip the file for your platform into the core's plugins folder."
+            --notes "Built and tested by this workflow on Linux (amd64, arm64), macOS on Apple silicon (arm64) and Windows (amd64, arm64). Install it from the CLIProxyAPI plugin store as the README describes, or unzip the file for your platform into the core's plugins folder."

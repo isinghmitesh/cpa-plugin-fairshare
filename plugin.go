@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,8 +20,26 @@ import (
 // pluginVersion is set at release time with -ldflags "-X main.pluginVersion=...".
 var pluginVersion = "0.0.0-dev"
 
-// usagePageHTML is the usage page with the mark and this build's version in its header.
-var usagePageHTML = []byte(strings.NewReplacer("{{mark}}", markPath, "{{version}}", html.EscapeString(pluginVersion)).Replace(usagePage))
+// usagePageHTML is the usage page with the mark and this build's version in its
+// header, and the address of this version's setup scripts.
+var usagePageHTML = []byte(strings.NewReplacer(
+	"{{mark}}", markPath,
+	"{{version}}", html.EscapeString(pluginVersion),
+	"{{scripts}}", scriptsURL(pluginVersion),
+).Replace(usagePage))
+
+// scriptsURL is where teammates download setup.sh and setup.ps1: this
+// repository at the release tag the plugin was built from, so the script that
+// runs is the one published with this version. Development builds use main.
+func scriptsURL(version string) string {
+	ref := "main"
+	if releaseVersionRe.MatchString(version) {
+		ref = "v" + version
+	}
+	return "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/" + ref + "/"
+}
+
+var releaseVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 // logoURL is logo.svg, the mark in the usage page's light and dark accent
 // colors. The store entry in registry.json points at the same file.
@@ -74,6 +93,8 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 		return interceptBefore(body)
 	case "request.intercept_after":
 		return okEnvelope(struct{}{})
+	case "response.intercept_after":
+		return interceptResponse(body)
 	case "request.complete":
 		return complete(body)
 	case "usage.handle":
@@ -160,14 +181,16 @@ func registration(schema uint32) map[string]any {
 			},
 		},
 		"capabilities": map[string]any{
-			"frontend_auth_provider":               true,
-			"frontend_auth_provider_omit_body":     true,
-			"request_interceptor":                  true,
-			"request_interceptor_omit_body_before": true,
-			"request_interceptor_omit_body_after":  true,
-			"request_lifecycle_plugin":             true,
-			"usage_plugin":                         true,
-			"management_api":                       true,
+			"frontend_auth_provider":                   true,
+			"frontend_auth_provider_omit_body":         true,
+			"request_interceptor":                      true,
+			"request_interceptor_omit_body_before":     true,
+			"request_interceptor_omit_body_after":      true,
+			"response_interceptor":                     true,
+			"response_interceptor_omit_request_bodies": true,
+			"request_lifecycle_plugin":                 true,
+			"usage_plugin":                             true,
+			"management_api":                           true,
 		},
 	}
 }
@@ -338,6 +361,71 @@ func interceptBefore(body []byte) ([]byte, error) {
 		st.recent[u.Name] = append(st.recent[u.Name], now)
 	}
 	return pass()
+}
+
+// usageHeader asks for the caller's own usage on GET /v1/models. The core
+// checks the person's key before it builds that response, so a teammate's usage
+// is served on a key-checked API route. Plugin resource routes are public, and
+// management routes need the management key, which teammates don't have.
+const usageHeader = "X-Fairshare-Usage"
+
+// modelListPrefix starts every model-list response the core hands to
+// interceptors: Kind is the frame's first field. Execution responses carry a
+// whole model reply, so they are passed over without decoding them.
+var modelListPrefix = []byte(`{"Kind":"model_list"`)
+
+// teammateReport is a teammate's own usage, plus the settings their setup
+// commands need.
+type teammateReport struct {
+	report
+	Setup setupSettings `json:"setup"`
+}
+
+type setupSettings struct {
+	PublicURL string   `json:"public_url,omitempty"`
+	AgyModel  string   `json:"agy_model,omitempty"`
+	AgyModels []string `json:"agy_models,omitempty"`
+}
+
+func interceptResponse(body []byte) ([]byte, error) {
+	pass := func() ([]byte, error) { return okEnvelope(struct{}{}) }
+	if !bytes.HasPrefix(body, modelListPrefix) {
+		return pass()
+	}
+	var req struct {
+		RequestHeaders http.Header
+		Metadata       map[string]any
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, err
+	}
+	if req.RequestHeaders.Get(usageHeader) == "" {
+		return pass()
+	}
+	scope, _ := req.Metadata["caller_scope"].(string)
+	now := time.Now()
+	st.Lock()
+	var u *user
+	var r teammateReport
+	if st.cfg != nil {
+		u = st.byScope[scope]
+	}
+	if u != nil {
+		c := st.cfg.cfg
+		r = teammateReport{reportFor(u, now), setupSettings{strings.TrimRight(strings.TrimSpace(c.PublicURL), "/"), c.AgyModel, c.AgyModels}}
+	}
+	st.Unlock()
+	if u == nil {
+		return pass()
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
+	h := http.Header{}
+	h.Set("Cache-Control", "no-store")
+	h.Set(usageHeader, "1")
+	return okEnvelope(map[string]any{"Headers": h, "Body": raw})
 }
 
 func money(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -543,11 +631,11 @@ func registerManagement() ([]byte, error) {
 		"routes": []map[string]string{
 			{"Method": "GET", "Path": "fairshare/usage", "Description": "Every team member's usage and limits."},
 		},
+		// Resource routes are public, so the only one is the page itself, the
+		// same bytes for every request. The data it shows comes from key-checked
+		// routes: /v0/management/fairshare/usage and GET /v1/models.
 		"resources": []map[string]string{
 			{"Path": "usage", "Menu": "Fair Share", "Description": "Usage page. Teammates sign in with their key, admins with the management key."},
-			{"Path": "me", "Description": "Usage for the key in the Authorization header."},
-			{"Path": "setup.sh", "Description": "Sets up Claude Code, Codex and agy on a teammate's Mac or Linux machine."},
-			{"Path": "setup.ps1", "Description": "Sets up Claude Code, Codex and agy on a teammate's Windows machine."},
 		},
 	})
 }
@@ -583,38 +671,6 @@ func handleManagement(body []byte) ([]byte, error) {
 		st.Unlock()
 		sort.Slice(out.Users, func(i, j int) bool { return out.Users[i].Spend7d > out.Users[j].Spend7d })
 		return jsonResponse(http.StatusOK, out)
-	case strings.HasSuffix(path, "/plugins/"+pluginID+"/me"):
-		// Resource routes are not management-authenticated: check the team key.
-		key := presentedKey(req.Headers, nil)
-		st.Lock()
-		var u *user
-		if st.cfg != nil && key != "" {
-			u = st.cfg.byKey[keyHash(key)]
-		}
-		var r report
-		if u != nil {
-			r = reportFor(u, now)
-		}
-		st.Unlock()
-		if u == nil {
-			return jsonResponse(http.StatusUnauthorized, map[string]string{"error": "unknown key"})
-		}
-		return jsonResponse(http.StatusOK, r)
-	case strings.HasSuffix(path, "/plugins/"+pluginID+"/setup.sh"), strings.HasSuffix(path, "/plugins/"+pluginID+"/setup.ps1"):
-		st.Lock()
-		var c Config
-		if st.cfg != nil {
-			c = st.cfg.cfg
-		}
-		st.Unlock()
-		script := setupScript
-		if strings.HasSuffix(path, ".ps1") {
-			script = setupScriptPS
-		}
-		h := http.Header{}
-		h.Set("Content-Type", "text/plain; charset=utf-8")
-		h.Set("Cache-Control", "no-store")
-		return okEnvelope(map[string]any{"StatusCode": http.StatusOK, "Headers": h, "Body": []byte(renderSetup(script, c))})
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/usage"):
 		h := http.Header{}
 		h.Set("Content-Type", "text/html; charset=utf-8")
@@ -623,26 +679,6 @@ func handleManagement(body []byte) ([]byte, error) {
 		return okEnvelope(map[string]any{"StatusCode": http.StatusOK, "Headers": h, "Body": usagePageHTML})
 	}
 	return jsonResponse(http.StatusNotFound, map[string]string{"error": "not found"})
-}
-
-//go:embed setup.sh
-var setupScript string
-
-//go:embed setup.ps1
-var setupScriptPS string
-
-// renderSetup fills in the proxy address and agy models. parseConfig has
-// already limited these values to characters that are safe inside both
-// scripts' quotes: no quotes, $, backticks or backslashes.
-// It also serves LF line endings whatever the build machine checked out: sh
-// reads "set -eu\r" as a bad option, which broke setup.sh in Windows builds.
-func renderSetup(script string, c Config) string {
-	script = strings.ReplaceAll(script, "\r\n", "\n")
-	return strings.NewReplacer(
-		"__FAIRSHARE_URL__", strings.TrimRight(strings.TrimSpace(c.PublicURL), "/"),
-		"__AGY_MODEL__", c.AgyModel,
-		"__AGY_MODELS__", strings.Join(c.AgyModels, " "),
-	).Replace(script)
 }
 
 func jsonResponse(status int, v any) ([]byte, error) {

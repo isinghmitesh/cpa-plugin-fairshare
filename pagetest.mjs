@@ -1,6 +1,8 @@
 import fs from "node:fs";
 const src = fs.readFileSync(process.argv[2], "utf8");
-const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>"));
+// The plugin fills in {{scripts}} when it serves the page.
+const SCRIPTS = "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v9.9.9/";
+const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>")).replace("{{scripts}}", SCRIPTS);
 
 // The element that last took focus.
 let focused = null;
@@ -26,7 +28,7 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", w
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "editor", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
-  const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }], ...(publicURL ? { public_url: publicURL, agy_model: "Gemini 4 Hydrogen (High)" } : {}) };
+  const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }], ...(publicURL ? { public_url: publicURL, agy_model: "Gemini 4 Hydrogen (High)", agy_models: ["claude-opus-5-5", "gpt-6.1-sol"] } : {}) };
   const store = { ...(stored === undefined ? {} : { "cli-proxy-auth": stored }), ...prefs };
   const handlers = {}, copied = [];
   const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
@@ -44,9 +46,16 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", w
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
     location: { origin: "http://127.0.0.1:8317", host: "127.0.0.1:8317", pathname: "/v0/resource/plugins/fairshare/usage", href: "http://127.0.0.1:8317/v0/resource/plugins/fairshare/usage" },
     fetch: async (path, opts = {}) => {
-      calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization });
+      calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization, usage: opts.headers?.["X-Fairshare-Usage"] });
       const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
-      if (path === "me") return opts.headers?.Authorization === "Bearer sk-team-abc" ? resp(200, me || { ...history, name: "zoe", spend_5h: 1, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0 }) : resp(401, {});
+      // The plugin answers a Fair Share key's model-list request with that
+      // person's usage. Other keys the core accepts get the plain model list.
+      if (path === "/v1/models") {
+        const a = opts.headers?.Authorization;
+        if (a === "Bearer sk-team-abc") return resp(200, me || { ...history, name: "zoe", spend_5h: 1, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0, setup: {} }, { "X-Fairshare-Usage": "1" });
+        if (a === "Bearer sk-core-key") return resp(200, { object: "list", data: [] });
+        return resp(401, {});
+      }
       if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: users || cfg.users.map(u => ({ ...history, name: u.name, disabled: u.disabled, spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 })), ...(prices ? { prices } : {}) }) : resp(usageStatus, { error: "bad" });
       if (path.startsWith("/v8/management/config") && (opts.method || "GET") === "GET") return resp(200, cfg, { ETag: weakEtag ? 'W/"e1"' : '"e1"' });
       if (opts.method === "PUT") {
@@ -98,15 +107,20 @@ await run("app key signs in as admin", { stored: MK, publicURL: "https://host.ex
   const t = ids.out.text;
   assert(t.includes("ANTHROPIC_BASE_URL=https://host.example.ts.net\n"), "base url not public_url: " + t.slice(t.indexOf("Claude"), t.indexOf("Claude") + 120));
   assert(t.includes("Usage page: https://host.example.ts.net/v0/resource/plugins/fairshare/usage"), "usage link wrong");
-  assert(/curl -fsSL https:\/\/host\.example\.ts\.net\/v0\/resource\/plugins\/fairshare\/setup\.sh \| FAIRSHARE_KEY=sk-team-[0-9a-f]{48} sh/.test(t), "one-line setup missing");
+  const vars = "FAIRSHARE_URL=https://host.example.ts.net FAIRSHARE_KEY=sk-team-" + "ab".repeat(24) +
+    " FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5 gpt-6.1-sol' sh";
+  assert(t.includes("curl -fsSL " + SCRIPTS + "setup.sh | " + vars + "\n"), "one-line setup missing: " + t.slice(t.indexOf("curl"), t.indexOf("curl") + 260));
   assert(t.includes("export GOOGLE_GEMINI_BASE_URL=https://host.example.ts.net\n") && t.includes('"model": "Gemini 4 Hydrogen (High)"'), "agy lines missing");
-  const ps = 'powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://host.example.ts.net/v0/resource/plugins/fairshare/setup.ps1))) ';
-  const psLine = t.split("\n").find(l => l.startsWith("  " + ps + "-Key "));
-  assert(psLine && /-Key sk-team-[0-9a-f]{48}"$/.test(psLine), "Windows setup line missing: " + psLine);
+  const ps = 'powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm ' + SCRIPTS + 'setup.ps1))) ';
+  const psLine = t.split("\n").find(l => l.startsWith("  " + ps + "-Url "));
+  assert(psLine === "  " + ps + "-Url https://host.example.ts.net -Key sk-team-" + "ab".repeat(24) +
+    " -AgyModel 'Gemini 4 Hydrogen (High)' -AgyModels 'claude-opus-5-5 gpt-6.1-sol'\"", "Windows setup line wrong: " + psLine);
   // Command Prompt and PowerShell would change these inside the quotes.
   assert(!/[$%`]/.test(psLine) && psLine.split('"').length === 3, "Windows line has characters a shell would change: " + psLine);
   assert(t.includes("  Undo: " + ps + '-Undo"\n'), "Windows undo line missing");
-  assert(/wget -qO- https:\/\/host\.example\.ts\.net\/v0\/resource\/plugins\/fairshare\/setup\.sh \| FAIRSHARE_KEY=sk-team-[0-9a-f]{48} sh\n/.test(t), "wget line missing");
+  assert(t.includes("wget -qO- " + SCRIPTS + "setup.sh | " + vars + "\n"), "wget line missing");
+  assert(t.includes("  Undo: curl -fsSL " + SCRIPTS + "setup.sh | sh -s -- --undo\n"), "Mac undo line missing");
+  assert(!t.includes("/v0/resource/plugins/fairshare/setup"), "a setup line still points at the plugin");
   for (const label of ["Copy Mac or Linux command", "Copy Windows command", "Copy all"]) {
     assert(ids.out.find(n => n.tagName === "button" && n.ariaLabel === label), "button missing: " + label);
   }
@@ -115,7 +129,9 @@ await run("app key signs in as admin", { stored: MK, publicURL: "https://host.ex
 });
 await run("no public_url falls back to page origin", { stored: MK }, async ({ ids, api }) => {
   await api.addUser("dave");
-  assert(ids.out.text.includes("ANTHROPIC_BASE_URL=http://127.0.0.1:8317\n"), "fallback origin missing");
+  const t = ids.out.text;
+  assert(t.includes("ANTHROPIC_BASE_URL=http://127.0.0.1:8317\n"), "fallback origin missing");
+  assert(t.includes("setup.sh | FAIRSHARE_URL=http://127.0.0.1:8317 FAIRSHARE_KEY=sk-team-" + "ab".repeat(24) + " sh\n"), "setup line without agy models wrong");
 });
 await run("wrong app key shows the form again after one try", { stored: MK, usageStatus: 401 }, async ({ ids, calls }) => {
   assert(calls.length === 1, "expected exactly one request, got " + calls.length);
@@ -132,12 +148,37 @@ await run("teammate sign-in still works", {}, async ({ ids, calls }) => {
   ids.key.value = "sk-team-abc"; ids.admin.checked = false;
   ids.signin.listeners.submit({ preventDefault() {} });
   await new Promise(r => setImmediate(r));
-  assert(calls[0]?.path === "me" && calls[0].auth === "Bearer sk-team-abc", "teammate call " + JSON.stringify(calls[0]));
+  assert(calls[0]?.path === "/v1/models" && calls[0].auth === "Bearer sk-team-abc" && calls[0].usage === "1", "teammate call " + JSON.stringify(calls[0]));
   await new Promise(r => setImmediate(r));
   const t = ids.out.text;
-  assert(t.includes("Set up your coding agents") && t.includes("setup.sh | FAIRSHARE_KEY=sk-team-abc sh"), "teammate setup block missing: " + t.slice(0, 200));
-  assert(t.includes('setup.ps1))) -Key sk-team-abc"\n'), "teammate Windows line missing");
+  assert(t.includes("Set up your coding agents") && t.includes(SCRIPTS + "setup.sh | FAIRSHARE_URL=http://127.0.0.1:8317 FAIRSHARE_KEY=sk-team-abc sh"), "teammate setup block missing: " + t.slice(0, 200));
+  assert(t.includes('setup.ps1))) -Url http://127.0.0.1:8317 -Key sk-team-abc"\n'), "teammate Windows line missing");
   assert(t.includes("then pick a model with /model"), "teammate agy hint missing");
+});
+await run("teammate setup lines use the proxy's public_url and agy models", {
+  me: { as_of_ms: 1700000250000, costs_15m: Array(97).fill(0), series_end_ms: 1700000400000, bucket_seconds: 600,
+    series: Array.from({ length: 31 }, () => ({ cost: 0, requests: 0 })),
+    name: "zoe", spend_5h: 0, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0,
+    setup: { public_url: "https://host.example.ts.net", agy_model: "Gemini 4 Hydrogen (High)", agy_models: ["claude-opus-5-5"] } },
+}, async ({ ids }) => {
+  ids.key.value = "sk-team-abc"; ids.admin.checked = false;
+  ids.signin.listeners.submit({ preventDefault() {} });
+  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  const t = ids.out.text;
+  assert(t.includes("setup.sh | FAIRSHARE_URL=https://host.example.ts.net FAIRSHARE_KEY=sk-team-abc FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5' sh"), "teammate line: " + t.slice(t.indexOf("curl"), t.indexOf("curl") + 240));
+  assert(t.includes("-Url https://host.example.ts.net -Key sk-team-abc -AgyModel 'Gemini 4 Hydrogen (High)' -AgyModels 'claude-opus-5-5'\""), "teammate Windows line");
+});
+await run("a key the core accepts but Fair Share doesn't know is refused", {}, async ({ ids }) => {
+  ids.key.value = "sk-core-key"; ids.admin.checked = false;
+  ids.signin.listeners.submit({ preventDefault() {} });
+  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  assert(ids.signin.hidden === false && ids.msg.className === "err" && ids.msg.textContent.includes("not a Fair Share key"), "msg: " + ids.msg.textContent);
+});
+await run("an unknown key is refused", {}, async ({ ids }) => {
+  ids.key.value = "sk-team-nope"; ids.admin.checked = false;
+  ids.signin.listeners.submit({ preventDefault() {} });
+  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  assert(ids.signin.hidden === false && ids.msg.textContent === "That key was not accepted.", "msg: " + ids.msg.textContent);
 });
 
 // Same scheme as the Management Center's storage obfuscation (kl/Tl in management.html).
@@ -243,7 +284,7 @@ await run("teammate sees their own pace in every chart view", { me: fast }, asyn
     button(ids, period).onclick();
     assert(pace(totals(ids)).text === "$20.00/hr5h limit around " + localHit, "personal pace " + period);
   }
-  assert(calls.length === 1 && calls[0].path === "me", "unexpected team request");
+  assert(calls.length === 1 && calls[0].path === "/v1/models", "unexpected team request");
 });
 
 await run("daily totals share a dollar scale and stay visible when filtering", { stored: MK, users: team }, async ({ ids }) => {

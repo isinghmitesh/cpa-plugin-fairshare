@@ -1,9 +1,13 @@
 #!/bin/sh
 # Team proxy setup for Claude Code, Codex and the Antigravity CLI (agy).
 #
-#   curl -fsSL <proxy>/v0/resource/plugins/fairshare/setup.sh | FAIRSHARE_KEY=sk-team-... sh
-#   curl -fsSL <proxy>/v0/resource/plugins/fairshare/setup.sh | sh -s -- --undo
-#   wget -qO- <proxy>/v0/resource/plugins/fairshare/setup.sh | FAIRSHARE_KEY=sk-team-... sh
+#   curl -fsSL <this file's URL> | FAIRSHARE_URL=https://<proxy> FAIRSHARE_KEY=sk-team-... sh
+#   curl -fsSL <this file's URL> | sh -s -- --undo
+#   wget -qO- <this file's URL> | FAIRSHARE_URL=https://<proxy> FAIRSHARE_KEY=sk-team-... sh
+#
+# The usage page gives each person this line with their key, the proxy address and
+# the agy models (FAIRSHARE_AGY_MODEL, FAIRSHARE_AGY_MODELS) filled in. It downloads
+# this file from GitHub at the tag of the plugin version the proxy runs.
 #
 # For each agent it finds in your home folder:
 #   Claude Code  ~/.claude/settings.json: ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN under "env".
@@ -15,12 +19,9 @@
 # The only network request is the key check against the team proxy.
 set -eu
 
-BASE="${FAIRSHARE_URL:-__FAIRSHARE_URL__}"
-AGY_MODEL="${FAIRSHARE_AGY_MODEL-__AGY_MODEL__}"
-AGY_MODELS="${FAIRSHARE_AGY_MODELS-__AGY_MODELS__}"
-case "$BASE" in __*) BASE="" ;; esac
-case "$AGY_MODEL" in __*) AGY_MODEL="" ;; esac
-case "$AGY_MODELS" in __*) AGY_MODELS="" ;; esac
+BASE="${FAIRSHARE_URL:-}"
+AGY_MODEL="${FAIRSHARE_AGY_MODEL:-}"
+AGY_MODELS="${FAIRSHARE_AGY_MODELS:-}"
 
 MODE=install
 case "${1:-}" in
@@ -323,7 +324,8 @@ fi
 [ -n "$KEY" ] || die "no key given; run it with FAIRSHARE_KEY=sk-team-..."
 case "$KEY" in *[!A-Za-z0-9._-]*) die "that does not look like a team key" ;; esac
 
-ME="$BASE/v0/resource/plugins/fairshare/me"
+# Any API request checks the key. The model list is the cheapest one.
+ME="$BASE/v1/models"
 if command -v curl >/dev/null 2>&1; then
   code=$(curl -sS -o /dev/null -m 20 -w '%{http_code}' -H "Authorization: Bearer $KEY" "$ME" 2>/dev/null || true)
 elif command -v wget >/dev/null 2>&1; then
@@ -353,4 +355,4 @@ if codex_found; then found=1; codex_install || say "  Codex: could not edit its 
 if agy_found; then found=1; agy_install || say "  agy: could not edit its settings, left as they were"; else say "  agy: not found, skipped"; fi
 [ "$found" = 1 ] || say "  No supported agents found. Install one and run this again."
 say "Done. Open a new terminal so agy picks up the new variables."
-say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL $BASE/v0/resource/plugins/fairshare/setup.sh | sh -s -- --undo"
+say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.sh | sh -s -- --undo"
