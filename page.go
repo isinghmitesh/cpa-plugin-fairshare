@@ -146,6 +146,13 @@ const usagePage = `<!doctype html>
   .labels .metric { font-size: inherit; }
   .meter span, .metric span { color: var(--muted); }
   .meter b { font-weight: 550; }
+  .meter .limit { min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted); font-size: inherit;
+    font-weight: 400; text-decoration: underline dashed var(--edge); text-underline-offset: 3px; }
+  .meter .limit:hover { background: none; color: var(--text); text-decoration-color: currentColor; }
+  .meter input.limit { width: 7ch; min-height: 26px; padding: 0 6px; font-size: 13px; text-align: right; text-decoration: none; appearance: textfield; }
+  .meter input.limit::-webkit-inner-spin-button, .meter input.limit::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .meter .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 6px; }
+  .meter .actions button { flex: none; white-space: nowrap; overflow-wrap: normal; min-height: 28px; padding: 0 8px; }
   .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 6px; }
   .bar i { display: block; height: 100%; background: var(--ok); }
   .bar i.warn { background: #db911b; } .bar i.full { background: var(--bad); }
@@ -217,6 +224,9 @@ const usagePage = `<!doctype html>
     .person .trace { height: 55px; }
     .day .axis { font-size: 11px; }
     details.edit > summary { top: 14px; }
+    .meter input.limit { font-size: 16px; }
+    .meter .actions { justify-content: flex-start; }
+    .meter .actions button { min-height: 36px; padding: 0 12px; }
     .price { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
     .price span:last-child { grid-column: 1/-1; }
     .top { flex-wrap: wrap; padding: 10px 0; gap: 0; }
@@ -399,7 +409,7 @@ setInterval(() => {
   if (!key || busy || document.hidden) return;
   const a = document.activeElement;
   if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
-  if (document.querySelector("#out details.edit[open], #out .form:not([hidden])")) return;
+  if (document.querySelector("#out details.edit[open], #out .form:not([hidden]), #out .limitedit")) return;
   refresh();
 }, 60000);
 
@@ -763,9 +773,10 @@ const dflt = v => v > 0 ? "Default " + v : "No limit";
 function personRow(u, bins, max) {
   const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u));
   if (u.models?.length) identity.append(el("div", { className: "models" }, "Models: " + u.models.join(", ")));
-  function meter(label, spend, limit, requests) {
+  function meter(label, spend, field, short, requests) {
+    const limit = u[field];
     return el("div", { className: "meter" }, el("span", { className: "mobile" }, label),
-      el("b", {}, usd(spend)), el("span", {}, cap(limit)), progress(spend, limit),
+      el("b", {}, usd(spend)), el("span", {}, limit ? " " : " · "), limitButton(u, field, short), progress(spend, limit),
       el("span", { className: "mobile" }, count(requests) + (requests === 1 ? " request" : " requests")));
   }
   const calls = el("div", { className: "metric calls" },
@@ -774,8 +785,54 @@ function personRow(u, bins, max) {
   if (u.rpm) live.append(el("div", { className: "models" }, "Max " + u.rpm + "/min"));
   return el("article", { className: "person" },
     el("div", { className: "columns" }, identity, dayChart(bins, u.name, max), pace(u),
-      meter("Last 5 hours", u.spend_5h, u.limit_5h, u.requests_5h),
-      meter("Last 7 days", u.spend_7d, u.limit_7d, u.requests_7d), calls, live), editPanel(u));
+      meter("Last 5 hours", u.spend_5h, "limit_5h", "5h", u.requests_5h),
+      meter("Last 7 days", u.spend_7d, "limit_7d", "7d", u.requests_7d), calls, live), editPanel(u));
+}
+
+// The limit in a person's row turns into a box with Save and Cancel when
+// clicked. Nothing is saved until Save or Enter. Cancel or Escape closes the
+// box. An empty box puts the person back on the team default.
+function limitButton(u, field, short) {
+  const conf = cfg.users.find(x => x.name === u.name) || {};
+  const own = conf[field] !== undefined && conf[field] !== null;
+  const now = u[field] ? usdLimit(u[field]) : "no limit";
+  const show = el("button", { type: "button", className: "limit", textContent: u[field] ? "of " + now : now,
+    title: own ? "Click to change. Clear it to use the team default." : "Team default. Click to give " + u.name + " their own limit.",
+    ariaLabel: "Change " + u.name + "'s " + short + " limit, now " + now });
+  show.onclick = () => {
+    const box = numInput(own ? conf[field] : cfg[field] > 0 ? cfg[field] : "", dflt(cfg[field]));
+    Object.assign(box, { className: "limit", ariaLabel: u.name + "'s " + short + " limit in dollars. Empty uses the team default." });
+    const save = el("button", { type: "button", className: "primary slim", textContent: "Save", ariaLabel: "Save " + u.name + "'s " + short + " limit" });
+    const cancel = el("button", { type: "button", className: "slim", textContent: "Cancel" });
+    const editor = el("span", { className: "limitedit" }, box, el("span", { className: "actions" }, save, cancel));
+    const lock = on => { box.disabled = save.disabled = cancel.disabled = on; };
+    const close = () => { editor.replaceWith(show); show.focus(); };
+    async function commit() {
+      if (save.disabled) return;
+      const value = box.value;
+      const err = field === "limit_5h" ? invalid(value, "", "", "") : invalid("", value, "", "");
+      if (err) { msg(err, "err"); return box.focus(); }
+      const next = value === "" ? undefined : Number(value);
+      if (next === (own ? conf[field] : undefined) || (!own && next === u[field])) return close();
+      lock(true);
+      const saved = await edit(u.name, c => setNum(c, field, value),
+        next === undefined ? u.name + " now uses the team " + short + " limit."
+        : next === 0 ? u.name + " now has no " + short + " limit."
+        : u.name + "'s " + short + " limit is now " + usdLimit(next) + ".");
+      // A save draws the list again. After a failure the box stays open for another try.
+      if (!saved) lock(false);
+    }
+    save.onclick = commit;
+    cancel.onclick = close;
+    box.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); return commit(); }
+      if (e.key === "Escape") close();
+    };
+    show.replaceWith(editor);
+    box.focus();
+    box.select();
+  };
+  return show;
 }
 
 function editPanel(u) {
@@ -920,7 +977,7 @@ function adminForms(controls) {
 }
 
 async function put(next) {
-  if (busy) return false;
+  if (busy) { msg("The page is still loading or saving. Try again in a moment.", "err"); return false; }
   busy = true;
   try {
     const r = await api(CFG, { method: "PUT", headers: { "Content-Type": "application/json", ...(etag ? { "If-Match": etag } : {}) }, body: JSON.stringify(next) });
@@ -935,12 +992,14 @@ async function put(next) {
   } finally { busy = false; }
 }
 
-async function edit(name, change) {
+async function edit(name, change, done = "Saved " + name + ".") {
   const next = structuredClone(cfg);
   const u = next.users.find(x => x.name === name);
-  if (!u) return msg(name + " is not in the config.", "err");
+  if (!u) { msg(name + " is not in the config.", "err"); return false; }
   change(u);
-  if (await put(next)) msg("Saved " + name + ".", "ok");
+  const saved = await put(next);
+  if (saved) msg(done, "ok");
+  return saved;
 }
 
 async function removeUser(name) {
